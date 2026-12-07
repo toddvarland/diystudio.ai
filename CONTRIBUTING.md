@@ -87,6 +87,23 @@ Delete thumbnail if you have no image in this repository.
 
 A file with `kind: example` is an illustration. It has no `url`, so its card is not a link.
 
+## Add a tool
+
+Tooling is a second page, at `/tooling/`. It uses the same kind of card as projects, once there is something to list. There are no entries yet.
+
+Add `src/content/tooling/your-tool.md`:
+
+| Field | Required | What to put |
+| --- | --- | --- |
+| `title` | Yes | A short name. It is the card heading. |
+| `url` | Yes | The tool’s own page. The card links here. |
+| `summary` | Yes | One short sentence. 120 characters at most. |
+| `maker` | No | Name or handle. |
+| `tags` | No | A list of categories. |
+| `added` | No | `YYYY-MM-DD`, in quotes. |
+
+Do not invent a tool, a link, or a count. If there is no public page, leave the file out.
+
 ## Run the site locally
 
 Requirements: Node.js 22.23.4 or newer.

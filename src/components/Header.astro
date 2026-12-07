@@ -2,7 +2,13 @@
 import Mark from "./Mark.astro";
 import { site } from "../data/site";
 
-const isHome = Astro.url.pathname === "/";
+const path = Astro.url.pathname;
+const isHome = path === "/";
+
+function current(href: string): "page" | undefined {
+  if (href === "/") return path === "/" ? "page" : undefined;
+  return path === href || path.startsWith(href) ? "page" : undefined;
+}
 ---
 
 <header class="site-header">
@@ -26,5 +32,9 @@ const isHome = Astro.url.pathname === "/";
     <a class="button submit" href={site.issue}>
       Submit a project<span class="visually-hidden"> on GitHub</span>
     </a>
+    <nav class="tabs" aria-label="Primary">
+      <a href="/" aria-current={current("/")}>Projects</a>
+      <a href="/tooling/" aria-current={current("/tooling/")}>Tooling</a>
+    </nav>
   </div>
 </header>

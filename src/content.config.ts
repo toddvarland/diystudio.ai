@@ -57,4 +57,22 @@ const projects = defineCollection({
     }),
 });
 
-export const collections = { projects };
+const tooling = defineCollection({
+  loader: glob({
+    base: "./src/content/tooling",
+    pattern: "**/*.md",
+  }),
+  schema: z.object({
+    title: z.string().min(1),
+    url: httpUrl,
+    summary: z.string().min(1).max(120),
+    maker: z.string().min(1).optional(),
+    tags: z.array(z.string().min(1)).default([]),
+    added: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD")
+      .optional(),
+  }),
+});
+
+export const collections = { projects, tooling };

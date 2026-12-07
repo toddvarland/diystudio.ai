@@ -1,0 +1,55 @@
+---
+import { getCollection } from "astro:content";
+import Base from "../layouts/Base.astro";
+
+const tools = (await getCollection("tooling")).sort((a, b) => {
+  const ad = a.data.added;
+  const bd = b.data.added;
+  if (ad && bd && ad !== bd) return ad < bd ? 1 : -1;
+  if (ad && !bd) return -1;
+  if (!ad && bd) return 1;
+  return a.data.title.localeCompare(b.data.title);
+});
+
+const description =
+  "AI tools and resources makers use for these projects. Nothing is listed yet.";
+---
+
+<Base title="Tooling" description={description}>
+  <div class="home">
+    <div class="wrap">
+      <header class="page-head tooling-head">
+        <h1>Tooling</h1>
+        <p class="lede">
+          Tooling is the AI tools and resources makers use for these projects. Nothing is
+          listed yet. It is coming soon.
+        </p>
+        <p class="section-follow">
+          <a class="link" href="/contribute/">How to contribute</a>
+        </p>
+      </header>
+      {
+        tools.length > 0 && (
+          <ul class="project-grid">
+            {tools.map((tool) => (
+              <li>
+                <a class="card" href={tool.data.url}>
+                  <span class="card-top">
+                    <span class="monogram" aria-hidden="true">
+                      {tool.data.title.trim().charAt(0).toUpperCase()}
+                    </span>
+                  </span>
+                  <h2 class="card-title">{tool.data.title}</h2>
+                  <span class="card-summary">{tool.data.summary}</span>
+                  <span class="card-foot">
+                    <span class="host">{new URL(tool.data.url).hostname.replace(/^www\./, "")}</span>
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        )
+      }
+    </div>
+  </div>
+</Base>

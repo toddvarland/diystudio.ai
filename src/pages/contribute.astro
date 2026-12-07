@@ -1,0 +1,161 @@
+---
+import Base from "../layouts/Base.astro";
+import { site } from "../data/site";
+
+const description =
+  "How to add a project card to DIY Studio. The card links to the project’s own page.";
+
+const sample = `---
+title: Short project name
+url: https://example.com/replace-me
+summary: One short sentence that fits on the card.
+maker: Name or handle
+tags:
+  - home automation
+goal: control
+kind: project
+tools:
+  - Claude
+added: 2026-12-07
+thumbnail: /projects/your-image.jpg
+---
+
+Notes for maintainers, if you need them. This text is not shown on the card.
+The card links to url. example.com above is a placeholder, not a real link.
+Delete thumbnail if you have no image in this repository.
+`;
+---
+
+<Base title="Contribute" description={description}>
+  <header class="page-head">
+    <div class="wrap narrow">
+      <h1>Contribute</h1>
+      <p class="lede">
+        A project is a Markdown file. The home page turns it into a card. The card links
+        to the project’s own page.
+      </p>
+    </div>
+  </header>
+
+  <section class="section" aria-labelledby="ways-title">
+    <div class="wrap narrow">
+      <h2 id="ways-title">Two ways in</h2>
+      <div class="paths stack">
+        <article class="path">
+          <h3>1. Open an issue</h3>
+          <p>
+            The <a href={site.issue}>Submit a project</a> template asks for the title, the
+            project URL, a short summary, the maker, tags, the goal, and the AI tools.
+            A maintainer adds the card.
+          </p>
+        </article>
+        <article class="path">
+          <h3>2. Open a pull request</h3>
+          <p>
+            Add <code>src/content/projects/your-project.md</code>. The file name is an id,
+            not a public address. The address people open is the <code>url</code> in the
+            file. The build checks the fields below.
+          </p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="fields-title">
+    <div class="wrap narrow">
+      <h2 id="fields-title">Fields</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Field</th>
+              <th scope="col">Required</th>
+              <th scope="col">What to put</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><code>title</code></th>
+              <td>Yes</td>
+              <td>A short name. It is the card heading.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>url</code></th>
+              <td>Yes for a project</td>
+              <td>
+                The project’s own page: a repository, a post, a video, a forum thread.
+                http or https. The whole card links here. Examples with no public page omit it, and the card is not a link.
+              </td>
+            </tr>
+            <tr>
+              <th scope="row"><code>summary</code></th>
+              <td>Yes</td>
+              <td>One short sentence for the card. 120 characters at most.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>maker</code></th>
+              <td>Yes for a project</td>
+              <td>The name or handle to keep with the project. Examples can omit it.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>tags</code></th>
+              <td>No</td>
+              <td>
+                Categories such as home automation, vehicle, appliance, or electronics.
+              </td>
+            </tr>
+            <tr>
+              <th scope="row"><code>goal</code></th>
+              <td>Yes</td>
+              <td><code>control</code>, <code>extend-life</code>, or <code>add-capability</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>tools</code></th>
+              <td>No</td>
+              <td>AI tools used, as a list.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>added</code></th>
+              <td>No</td>
+              <td><code>YYYY-MM-DD</code>. Newer dates are listed first among contributed projects.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>thumbnail</code></th>
+              <td>No</td>
+              <td>
+                A file in this site, such as <code>/projects/photo.jpg</code> under <code>public/</code>. If you omit it, the card shows a letter.
+              </td>
+            </tr>
+            <tr>
+              <th scope="row"><code>kind</code></th>
+              <td>Yes</td>
+              <td>
+                <code>project</code> for a submission. <code>example</code> is only for the
+                illustrative cards, which stay marked Example.
+              </td>
+            </tr>
+            <tr>
+              <th scope="row"><code>order</code></th>
+              <td>No</td>
+              <td>A positive integer. Lower numbers sort first. The examples use it.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="section-follow">
+        The card shows the title, the summary, the goal, and the host of <code>url</code>.
+        Maker, tags, tools, and date stay in the file for later.
+      </p>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="sample-title">
+    <div class="wrap narrow">
+      <h2 id="sample-title">A file you can start from</h2>
+      <pre class="sample"><code>{sample}</code></pre>
+      <p class="section-follow">
+        The same notes are in <a href={`${site.repo}/blob/main/CONTRIBUTING.md`}>CONTRIBUTING.md</a> on GitHub.
+      </p>
+    </div>
+  </section>
+</Base>

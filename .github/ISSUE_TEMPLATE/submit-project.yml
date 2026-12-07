@@ -1,0 +1,89 @@
+name: Submit a project
+description: Share a project you built with AI tools, about something you own.
+title: "Project: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A maintainer turns this into a card on the home page. The card links to
+        the project’s own page. Describe work you can stand behind. Leave out
+        private data, account details, precise locations, and anything you do
+        not want public.
+
+        You can also add the card yourself. See CONTRIBUTING.md.
+  - type: input
+    id: title
+    attributes:
+      label: Project title
+      description: A short name. This is the card heading.
+      placeholder: A short name
+    validations:
+      required: true
+  - type: input
+    id: url
+    attributes:
+      label: Project URL
+      description: Where the project lives. A repository, a post, a video, or a forum thread. Use a real http or https URL. Do not invent one.
+      placeholder: https://
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: One short sentence for the card. Keep it under 120 characters.
+    validations:
+      required: true
+  - type: input
+    id: maker
+    attributes:
+      label: Maker
+      description: Name or handle to keep with the project.
+    validations:
+      required: true
+  - type: input
+    id: tags
+    attributes:
+      label: Tags
+      description: Categories, separated by commas. For example home automation, vehicle, appliance, electronics.
+    validations:
+      required: false
+  - type: dropdown
+    id: goal
+    attributes:
+      label: Goal
+      options:
+        - Control
+        - Extend life
+        - Add capability
+    validations:
+      required: true
+  - type: input
+    id: tools
+    attributes:
+      label: AI tools used
+      description: Separated by commas.
+    validations:
+      required: true
+  - type: input
+    id: added
+    attributes:
+      label: Date
+      description: Optional. YYYY-MM-DD. Leave blank and the day the card is added will be used.
+      placeholder: YYYY-MM-DD
+    validations:
+      required: false
+  - type: input
+    id: thumbnail
+    attributes:
+      label: Thumbnail
+      description: Optional. A URL of an image the maintainer can copy into the repository, or leave blank and add a file in a pull request. The site does not load images from other servers.
+    validations:
+      required: false
+  - type: checkboxes
+    id: public
+    attributes:
+      label: Public
+      options:
+        - label: This description is safe to publish on diystudio.ai. It has no private data, account details, or precise location.
+          required: true

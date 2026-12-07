@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Contributing guide
+    url: https://github.com/toddvarland/diystudio.ai/blob/main/CONTRIBUTING.md
+    about: Add a project yourself with a pull request.

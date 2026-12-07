@@ -151,10 +151,11 @@ a:hover {
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
     "brand submit"
-    "pitch pitch";
+    "pitch pitch"
+    "tabs tabs";
   gap: 0.15rem 1rem;
   align-items: center;
-  padding-block: 0.55rem 0.7rem;
+  padding-block: 0.55rem 0;
 }
 
 .brand-wrap {
@@ -204,6 +205,38 @@ a:hover {
 .submit {
   grid-area: submit;
   justify-self: end;
+}
+
+.tabs {
+  grid-area: tabs;
+  display: flex;
+  gap: 0.25rem 1.25rem;
+  margin: 0.2rem 0 0;
+}
+
+.tabs a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0.35rem 0.1rem 0.45rem;
+  border-bottom: 3px solid transparent;
+  color: var(--ink);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.tabs a:hover {
+  color: var(--copper-text);
+}
+
+.tabs a[aria-current="page"] {
+  border-bottom-color: var(--copper);
+  color: var(--ink);
+}
+
+.tooling-head {
+  padding-top: 1.5rem;
 }
 
 .button {
@@ -624,9 +657,11 @@ tbody tr:last-child td {
 @media (min-width: 860px) {
   .header-inner {
     grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas: "brand pitch submit";
+    grid-template-areas:
+      "brand pitch submit"
+      "tabs tabs tabs";
     gap: 0.75rem 1.5rem;
-    padding-block: 0.35rem;
+    padding-block: 0.35rem 0;
   }
 
   .pitch {
@@ -638,6 +673,10 @@ tbody tr:last-child td {
   .split,
   .pillars {
     grid-template-columns: 1fr;
+  }
+
+  .tabs a {
+    flex: 1 1 0;
   }
 }
 

@@ -40,17 +40,18 @@ If the project has no public URL, do not invent one. A card without `url` is sho
 | --- | --- | --- |
 | `title` | Yes | A short name. It is the card heading. |
 | `url` | Yes for a project | http or https page where the project lives. The whole card links here, in the same tab. |
+| `links` | No | Other pages, each with a `label` and an http or https `href`. Stored with the project. They are not the card link. |
 | `summary` | Yes | One short sentence. 120 characters at most, so it fits the card. |
 | `maker` | Yes for a project | Name or handle. Stored with the project. Examples can omit it. |
 | `tags` | No | Categories. For example: home automation, vehicle, appliance, electronics. |
 | `goal` | Yes | `control`, `extend-life`, or `add-capability`. Shown as a badge on the card. |
 | `tools` | No | AI tools used, as a list. |
-| `added` | No | `YYYY-MM-DD`. Newer dates are listed first among contributed projects. |
+| `added` | No | `YYYY-MM-DD`, in quotes so it stays a string. Newer dates are listed first among contributed projects. |
 | `thumbnail` | No | A file in this repository, such as `/projects/photo.jpg` (the file lives at `public/projects/photo.jpg`). If you omit it, the card shows a letter. The site does not load images from other servers. |
 | `kind` | Yes | `project` for a submission. `example` is reserved for the illustrative cards. Those stay marked Example. |
 | `order` | No | A positive integer. Lower numbers sort first. The built-in examples use it. |
 
-The card itself shows the title, the summary, the goal, and the host name from `url`. Maker, tags, tools, date, and thumbnail metadata stay in the file so the grid can be filtered later. A thumbnail, when present, is the small image on the card.
+The card itself shows the title, the summary, the goal, and the host name from `url`. Maker, tags, tools, date, thumbnail, and `links` stay in the file. A thumbnail, when present, is the small image on the card. `links` are not the address the card opens.
 
 ## A file you can start from
 
@@ -66,7 +67,7 @@ goal: control
 kind: project
 tools:
   - Claude
-added: 2026-12-07
+added: "2026-12-07"
 thumbnail: /projects/your-image.jpg
 ---
 
@@ -84,7 +85,7 @@ Delete thumbnail if you have no image in this repository.
 - Counts, testimonials, or claims the project cannot stand behind.
 - Images hotlinked from somewhere else. Put the image in `public/projects/` and point `thumbnail` at it.
 
-The two files already in the repository with `kind: example` are illustrations. They have no `url`, so their cards are not links.
+A file with `kind: example` is an illustration. It has no `url`, so its card is not a link.
 
 ## Run the site locally
 

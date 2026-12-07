@@ -73,6 +73,13 @@ body:
       placeholder: YYYY-MM-DD
     validations:
       required: false
+  - type: textarea
+    id: links
+    attributes:
+      label: Other links
+      description: Optional. Not the card link. One per line, with a label if you like (`Website: https://...`).
+    validations:
+      required: false
   - type: input
     id: thumbnail
     attributes:

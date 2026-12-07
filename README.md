@@ -4,7 +4,7 @@ DIY Studio is a public site at [diystudio.ai](https://diystudio.ai) for makers w
 
 The focus is owners of things they want to control, keep working, or add abilities to: right to repair, local control and home automation, reviving older gear, and adding features.
 
-The site is a static [Astro](https://astro.build) project. The home page is the Projects tab: a grid of square project cards. Each card links to that project’s own page, which can live anywhere. Project entries are Markdown files in `src/content/projects/`. Tooling is a separate page at `/tooling/`. It is empty until Markdown files are added under `src/content/tooling/`. There are no accounts, forms that collect data, or analytics.
+The site is a static [Astro](https://astro.build) project. The home page is the Projects tab: a grid of square project cards. Each card links to that project’s own page, which can live anywhere. Project entries are Markdown files in `src/content/projects/`. Tooling is a separate page at `/tooling/`. It is empty until Markdown files are added under `src/content/tooling/`.
 
 ## Run it locally
 

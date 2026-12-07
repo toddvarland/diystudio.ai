@@ -1,0 +1,30 @@
+---
+import Mark from "./Mark.astro";
+import { site } from "../data/site";
+
+const isHome = Astro.url.pathname === "/";
+---
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    {
+      isHome ? (
+        <h1 class="brand-wrap">
+          <a class="brand" href="/">
+            <Mark size={22} />
+            <span>{site.name}</span>
+          </a>
+        </h1>
+      ) : (
+        <a class="brand" href="/">
+          <Mark size={22} />
+          <span>{site.name}</span>
+        </a>
+      )
+    }
+    <p class="pitch">{site.description}</p>
+    <a class="button submit" href={site.issue}>
+      Submit a project<span class="visually-hidden"> on GitHub</span>
+    </a>
+  </div>
+</header>

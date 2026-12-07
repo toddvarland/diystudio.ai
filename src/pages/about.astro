@@ -1,0 +1,56 @@
+---
+import Base from "../layouts/Base.astro";
+import { goals } from "../data/site";
+
+const description =
+  "DIY Studio is where projects built with AI tools, on things people own, can be found and shared.";
+---
+
+<Base title="About" description={description}>
+  <header class="page-head">
+    <div class="wrap narrow">
+      <h1>About</h1>
+      <p class="lede">{description}</p>
+    </div>
+  </header>
+
+  <section class="section" aria-labelledby="idea-title">
+    <div class="wrap split">
+      <h2 id="idea-title">The idea</h2>
+      <div class="prose">
+        <p>
+          People use coding assistants and analysis tools to build things they can hold
+          onto. The home page is a grid of those projects. A card links to the project’s
+          own page, wherever it lives.
+        </p>
+        <p>
+          The focus is ownership. Local control and home automation. Right to repair,
+          including gear that has gotten old. Adding a feature a product never shipped
+          with.
+        </p>
+        <p>
+          Cards marked Example are illustrations of that kind of work. They are not
+          submissions, and they are not links, because no public page was provided for
+          them.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="goals-title">
+    <div class="wrap">
+      <h2 id="goals-title">Three kinds of project</h2>
+      <ul class="pillars">
+        {
+          goals.map((goal) => (
+            <li>
+              <p class="num">{goal.number}</p>
+              <h3>{goal.title}</h3>
+              <p>{goal.text}</p>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </section>
+</Base>

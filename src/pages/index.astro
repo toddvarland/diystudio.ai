@@ -1,0 +1,32 @@
+---
+import Base from "../layouts/Base.astro";
+import ProjectCard from "../components/ProjectCard.astro";
+import { site } from "../data/site";
+import { loadProjects } from "../lib/projects";
+
+const { grid } = await loadProjects();
+---
+
+<Base description={site.description}>
+  <div class="home">
+    <div class="wrap">
+      {
+        grid.length === 0 ? (
+          <p class="grid-note">No projects yet. Submit one and it will show up here as a card.</p>
+        ) : (
+          <ul class="project-grid">
+            {grid.map((project) => (
+              <li>
+                <ProjectCard project={project} />
+              </li>
+            ))}
+          </ul>
+        )
+      }
+      <p class="grid-note">
+        Cards marked Example are illustrations, not submissions.{" "}
+        <a href="/about/">About this site</a>
+      </p>
+    </div>
+  </div>
+</Base>

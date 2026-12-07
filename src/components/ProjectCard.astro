@@ -1,0 +1,56 @@
+---
+import { goalLabel } from "../data/site";
+import { hostFromUrl, type Project } from "../lib/projects";
+
+interface Props {
+  project: Project;
+}
+
+const { project } = Astro.props;
+const { title, summary, url, thumbnail, goal, kind } = project.data;
+const isExample = kind === "example";
+const host = url ? hostFromUrl(url) : "";
+const monogram = title.trim().charAt(0).toUpperCase();
+---
+
+{
+  url ? (
+    <a class="card" href={url}>
+      <span class="card-top">
+        {thumbnail ? (
+          <img class="thumb" src={thumbnail} alt="" width="28" height="28" />
+        ) : (
+          <span class="monogram" aria-hidden="true">
+            {monogram}
+          </span>
+        )}
+        {isExample && <span class="badge">Example</span>}
+      </span>
+      <h2 class="card-title">{title}</h2>
+      <span class="card-summary">{summary}</span>
+      <span class="card-foot">
+        <span class="goal">{goalLabel[goal]}</span>
+        <span class="host">{host}</span>
+      </span>
+    </a>
+  ) : (
+    <article class="card is-placeholder">
+      <div class="card-top">
+        {thumbnail ? (
+          <img class="thumb" src={thumbnail} alt="" width="28" height="28" />
+        ) : (
+          <span class="monogram" aria-hidden="true">
+            {monogram}
+          </span>
+        )}
+        <span class="badge">Example</span>
+      </div>
+      <h2 class="card-title">{title}</h2>
+      <p class="card-summary">{summary}</p>
+      <p class="card-foot">
+        <span class="goal">{goalLabel[goal]}</span>
+        <span class="host">No source link</span>
+      </p>
+    </article>
+  )
+}

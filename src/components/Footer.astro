@@ -1,0 +1,25 @@
+---
+import { site } from "../data/site";
+
+const year = new Date().getFullYear();
+const path = Astro.url.pathname;
+
+function current(href: string): "page" | undefined {
+  return path === href ? "page" : undefined;
+}
+---
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <div>
+      <p class="footer-name">{site.name}</p>
+      <p>Projects by people using AI tools on things they own.</p>
+    </div>
+    <nav aria-label="Footer">
+      <a href="/about/" aria-current={current("/about/")}>About</a>
+      <a href="/contribute/" aria-current={current("/contribute/")}>Contribute</a>
+      <a href={site.repo}>Source on GitHub</a>
+    </nav>
+    <p class="footer-note">No accounts. No trackers. {year}</p>
+  </div>
+</footer>

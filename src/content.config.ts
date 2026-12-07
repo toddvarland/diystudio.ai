@@ -38,6 +38,14 @@ const projects = defineCollection({
         .optional(),
       kind: z.enum(["example", "project"]),
       order: z.number().int().positive().optional(),
+      links: z
+        .array(
+          z.object({
+            label: z.string().min(1),
+            href: httpUrl,
+          }),
+        )
+        .default([]),
     })
     .refine((data) => data.kind === "example" || Boolean(data.url), {
       message: "A project needs a url",

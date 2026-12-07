@@ -16,7 +16,7 @@ goal: control
 kind: project
 tools:
   - Claude
-added: 2026-12-07
+added: "2026-12-07"
 thumbnail: /projects/your-image.jpg
 ---
 
@@ -88,6 +88,13 @@ Delete thumbnail if you have no image in this repository.
               </td>
             </tr>
             <tr>
+              <th scope="row"><code>links</code></th>
+              <td>No</td>
+              <td>
+                Other pages, each with a label and an http or https URL. They stay in the file. The card still opens <code>url</code>.
+              </td>
+            </tr>
+            <tr>
               <th scope="row"><code>summary</code></th>
               <td>Yes</td>
               <td>One short sentence for the card. 120 characters at most.</td>
@@ -117,7 +124,7 @@ Delete thumbnail if you have no image in this repository.
             <tr>
               <th scope="row"><code>added</code></th>
               <td>No</td>
-              <td><code>YYYY-MM-DD</code>. Newer dates are listed first among contributed projects.</td>
+              <td><code>YYYY-MM-DD</code>, in quotes. Newer dates are listed first among contributed projects.</td>
             </tr>
             <tr>
               <th scope="row"><code>thumbnail</code></th>
@@ -144,7 +151,7 @@ Delete thumbnail if you have no image in this repository.
       </div>
       <p class="section-follow">
         The card shows the title, the summary, the goal, and the host of <code>url</code>.
-        Maker, tags, tools, and date stay in the file for later.
+        Maker, tags, tools, date, and other links stay in the file.
       </p>
     </div>
   </section>

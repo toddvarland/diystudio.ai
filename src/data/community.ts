@@ -400,9 +400,88 @@ export const communityCategories: readonly CommunityCategory[] = [
       },
     ],
   },
+  {
+    id: "repair",
+    title: "Owned-Product Repair, Local Control & Hardware Hacking",
+    nav: "Repair & local control",
+    sites: [
+      {
+        name: "r/Esphome",
+        url: "https://www.reddit.com/r/Esphome/",
+        description:
+          "Local control of appliances, HVAC, mini-splits, garage doors, and smart gear with ESPHome.",
+        tags: ["local control", "ESPHome"],
+      },
+      {
+        name: "r/homeassistant",
+        url: "https://www.reddit.com/r/homeassistant/",
+        description:
+          "Large community retrofitting cloud-locked and “dumb” home hardware into local-only control.",
+        tags: ["local control", "home automation"],
+      },
+      {
+        name: "r/HardwareHacking",
+        url: "https://www.reddit.com/r/HardwareHacking/",
+        description:
+          "Hardware teardowns, UART/RS-485/JTAG reverse-engineering, and flashing custom firmware onto consumer devices.",
+        tags: ["hardware hacking", "reverse engineering"],
+      },
+      {
+        name: "r/functionalprint",
+        url: "https://www.reddit.com/r/functionalprint/",
+        description:
+          "3D-printed replacement parts, brackets, enclosures, and repair adapters for products people already own.",
+        tags: ["3D printing", "repair parts"],
+      },
+      {
+        name: "r/appliancerepair",
+        url: "https://www.reddit.com/r/appliancerepair/",
+        description:
+          "Brand- and model-specific appliance troubleshooting, schematics, and repair guides.",
+        tags: ["appliance repair"],
+      },
+      {
+        name: "r/MechanicAdvice",
+        url: "https://www.reddit.com/r/MechanicAdvice/",
+        description: "Vehicle diagnostics and hands-on repair help indexed by make and model.",
+        tags: ["vehicle repair"],
+      },
+      {
+        name: "r/CarHacking",
+        url: "https://www.reddit.com/r/CarHacking/",
+        description: "CAN-bus, OBD-II, and automotive electronics reverse-engineering and mods.",
+        tags: ["car hacking", "automotive electronics"],
+      },
+      {
+        name: "r/righttorepair",
+        url: "https://www.reddit.com/r/righttorepair/",
+        description: "Owner-control, repairability, and keeping hardware out of landfills.",
+        tags: ["right to repair"],
+      },
+      {
+        name: "r/AskElectronics",
+        url: "https://www.reddit.com/r/AskElectronics/",
+        description:
+          "Practical circuit troubleshooting and learning the electronics behind hardware builds and repairs.",
+        tags: ["electronics"],
+      },
+      {
+        name: "r/raspberry_pi",
+        url: "https://www.reddit.com/r/raspberry_pi/",
+        description: "Raspberry Pi hardware builds, retrofits, and home automation projects.",
+        tags: ["Raspberry Pi", "home automation"],
+      },
+      {
+        name: "r/selfhosted",
+        url: "https://www.reddit.com/r/selfhosted/",
+        description: "Local-first, subscription-free self-hosted software and hardware setups.",
+        tags: ["self-hosted", "local-first"],
+      },
+    ],
+  },
 ];
 
-const expectedCounts = [10, 11, 9, 7, 16];
+const expectedCounts = [10, 11, 9, 7, 16, 11];
 
 const listedUrls = communityCategories.flatMap((category) => category.sites.map((site) => site.url));
 
@@ -411,7 +490,7 @@ if (
   communityCategories.some((category, index) => category.sites.length !== expectedCounts[index]) ||
   new Set(listedUrls).size !== listedUrls.length
 ) {
-  throw new Error("Community list no longer matches the five published groups (53 sites).");
+  throw new Error("Community list no longer matches the six published groups (64 sites).");
 }
 
 export const communitySiteCount = listedUrls.length;

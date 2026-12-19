@@ -7,7 +7,7 @@ The static Astro site is unchanged in purpose. The prototype lives at:
 - http://localhost:4321/guide-prototype/
 - http://localhost:4321/guide/esphome-midea-xye/
 
-The starter project is **ESPHome Midea XYE**, the electronics build already in this repo. After the card intake, the virtual dry-run opens a Three.js home electronics lab: workbench, breadboard, ESP32, LED, 220 Ω resistor, and MAX485 adapter. The indoor unit stays behind hard safety gates. Drag to orbit, scroll to zoom, and use the camera preset buttons if you get lost. **Expand Lab** fills most of the tab; **Esc** exits. **Add Wiring** lets you click two pins or pick a prepared jumper set.
+The starter project is **ESPHome Midea XYE**, the electronics build already in this repo. After the card intake, the virtual dry-run opens a Three.js home electronics lab. A full-size solderless breadboard is the base of the bench, and the ESP32, LED, 220 Ω resistor, and MAX485 adapter plug into it. The indoor unit stays behind hard safety gates. Drag to orbit, scroll to zoom, and use the camera preset buttons if you get lost. **Expand Lab** fills most of the tab; **Esc** exits. **Add Wiring** lets you click two pins or pick a prepared jumper set.
 
 ## What you need
 

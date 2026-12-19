@@ -40,6 +40,71 @@ export function woodTexture(): THREE.CanvasTexture {
   }, 512, 512);
 }
 
+export function breadboardTexture(): THREE.CanvasTexture {
+  return canvasTexture((ctx, w, h) => {
+    ctx.fillStyle = "#f4efe4";
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "#e7e0d2";
+    ctx.fillRect(0, 0, w, 18);
+    ctx.fillRect(0, h - 18, w, 18);
+
+    const drawRail = (y: number, color: string, mark: string) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(36, y, w - 72, 8);
+      ctx.fillStyle = color;
+      ctx.font = "bold 22px sans-serif";
+      ctx.fillText(mark, 10, y + 10);
+      ctx.fillText(mark, w - 28, y + 10);
+    };
+    drawRail(28, "#c0392b", "+");
+    drawRail(48, "#2457a6", "−");
+    drawRail(h - 56, "#2457a6", "−");
+    drawRail(h - 36, "#c0392b", "+");
+
+    ctx.fillStyle = "#d9d0c0";
+    ctx.fillRect(36, h * 0.46, w - 72, h * 0.08);
+
+    const cols = 30;
+    const left = 48;
+    const right = w - 48;
+    const colW = (right - left) / (cols - 1);
+    const banks = [
+      { labels: ["a", "b", "c", "d", "e"], y0: 78 },
+      { labels: ["f", "g", "h", "i", "j"], y0: h * 0.58 },
+    ];
+    ctx.font = "16px sans-serif";
+    ctx.fillStyle = "#6b6258";
+    banks.forEach((bank) => {
+      bank.labels.forEach((label, row) => {
+        ctx.fillText(label, 22, bank.y0 + row * 16 + 5);
+        ctx.fillText(label, w - 34, bank.y0 + row * 16 + 5);
+      });
+    });
+    for (let col = 0; col < cols; col += 1) {
+      const x = left + col * colW;
+      if (col % 5 === 0) {
+        ctx.fillStyle = "#6b6258";
+        ctx.fillText(String(col + 1), x - 6, 72);
+      }
+      for (const bank of banks) {
+        for (let row = 0; row < 5; row += 1) {
+          ctx.fillStyle = "#2b2722";
+          ctx.beginPath();
+          ctx.arc(x, bank.y0 + row * 16, 3.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.fillStyle = "#2b2722";
+      ctx.beginPath();
+      ctx.arc(x, 32, 2.6, 0, Math.PI * 2);
+      ctx.arc(x, 52, 2.6, 0, Math.PI * 2);
+      ctx.arc(x, h - 52, 2.6, 0, Math.PI * 2);
+      ctx.arc(x, h - 32, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }, 1024, 512);
+}
+
 export function matTexture(): THREE.CanvasTexture {
   return canvasTexture((ctx, w, h) => {
     ctx.fillStyle = "#1f6f6a";

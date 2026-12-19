@@ -197,7 +197,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
         </div>
         <div data-replace-photo hidden>
           <label class="sim-drop" data-drop>Drop a photo here, or choose an image
-            <input data-replace-file type="file" accept="image/*" />
+            <input data-replace-file type="file" accept="image/*,.heic,.heif" />
           </label>
           <img data-replace-thumb alt="Selected component photo" hidden />
           <label>Note <input data-replace-photo-note type="text" placeholder="Optional note, such as green LED" /></label>
@@ -605,9 +605,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
 
   async function loadPhoto(file: File) {
     const status = replacePanel.querySelector("[data-replace-status]") as HTMLElement;
-    const identifyBtn = replacePanel.querySelector("[data-identify-photo]") as HTMLButtonElement;
-    status.textContent = "Loading photo…";
-    identifyBtn.disabled = true;
+    status.textContent = looksLikeHeic(file) ? "Converting HEIC photo…" : "Loading photo…";
     try {
       photoPayload = await compressPhoto(file);
       const thumb = replacePanel.querySelector("[data-replace-thumb]") as HTMLImageElement;
@@ -619,8 +617,6 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       const thumb = replacePanel.querySelector("[data-replace-thumb]") as HTMLImageElement;
       thumb.hidden = true;
       status.textContent = error instanceof Error ? error.message : `This browser couldn't decode ${file.name}.`;
-    } finally {
-      identifyBtn.disabled = false;
     }
   }
 
@@ -737,6 +733,9 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
 }
 
 async function compressPhoto(file: File): Promise<{ dataUrl: string; filename: string; hints: Record<string, number> }> {
+  if (looksLikeHeic(file)) {
+    return compressHeic(file);
+  }
   try {
     const bitmap = await createImageBitmap(file);
     return drawCompressed(bitmap, bitmap.width, bitmap.height, file.name);
@@ -745,14 +744,29 @@ async function compressPhoto(file: File): Promise<{ dataUrl: string; filename: s
       const image = await loadHtmlImage(file);
       return drawCompressed(image, image.naturalWidth, image.naturalHeight, file.name);
     } catch {
-      if (canSendRawImage(file)) {
-        return { dataUrl: await readFileDataUrl(file), filename: file.name, hints: {} };
+      try {
+        return await compressHeic(file);
+      } catch {
+        if (canSendRawImage(file)) {
+          return { dataUrl: await readFileDataUrl(file), filename: file.name, hints: {} };
+        }
+        throw new Error(`This browser couldn't decode ${file.name}. Try a JPG or PNG photo.`);
       }
-      throw new Error(
-        `This browser couldn't decode ${file.name} (for example, HEIC in Chrome). Export or screenshot it as JPG/PNG, or try Safari.`,
-      );
     }
   }
+}
+
+function looksLikeHeic(file: File): boolean {
+  const name = file.name.toLowerCase();
+  const type = file.type.toLowerCase();
+  return name.endsWith(".heic") || name.endsWith(".heif") || type.includes("heic") || type.includes("heif");
+}
+
+async function compressHeic(file: File): Promise<{ dataUrl: string; filename: string; hints: Record<string, number> }> {
+  const { heicTo } = await import("heic-to");
+  const jpeg = await heicTo({ blob: file, type: "image/jpeg", quality: 0.92 });
+  const bitmap = await createImageBitmap(jpeg);
+  return drawCompressed(bitmap, bitmap.width, bitmap.height, file.name);
 }
 
 function drawCompressed(
@@ -778,7 +792,7 @@ function drawCompressed(
     g += pixels[i + 1];
     b += pixels[i + 2];
   }
-  const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+  const dataUrl = canvas.toDataURL("image/jpeg", 0.75);
   if (!dataUrl.startsWith("data:image/")) throw new Error("Could not compress that photo.");
   return {
     dataUrl,

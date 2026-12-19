@@ -141,6 +141,8 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   let replaceMode = false;
   let components: Record<string, BenchComponent> = {};
   let photoPayload: { dataUrl: string; filename: string; hints: Record<string, number> } | null = null;
+  let photoLoadPromise: Promise<void> | null = null;
+  let selectedPhotoFile: File | null = null;
   let identified: Record<string, unknown> | null = null;
   let expanded = false;
   let changeHandler: ((circuit: CircuitState, report: CircuitReport, eventType: string) => void) | null = null;
@@ -585,27 +587,62 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     const drop = replacePanel.querySelector("[data-drop]") as HTMLElement;
     fileInput.addEventListener("change", () => {
       const file = fileInput.files?.[0];
-      if (file) void loadPhoto(file);
+      if (file) startPhotoLoad(file);
     });
     drop.addEventListener("dragover", (event) => event.preventDefault());
     drop.addEventListener("drop", (event) => {
       event.preventDefault();
       const file = event.dataTransfer?.files?.[0];
-      if (file) void loadPhoto(file);
+      if (file) startPhotoLoad(file);
     });
   }
 
+  function startPhotoLoad(file: File) {
+    selectedPhotoFile = file;
+    photoPayload = null;
+    photoLoadPromise = loadPhoto(file);
+  }
+
   async function loadPhoto(file: File) {
-    photoPayload = await compressPhoto(file);
-    const thumb = replacePanel.querySelector("[data-replace-thumb]") as HTMLImageElement;
-    thumb.src = photoPayload.dataUrl;
-    thumb.hidden = false;
+    const status = replacePanel.querySelector("[data-replace-status]") as HTMLElement;
+    const identifyBtn = replacePanel.querySelector("[data-identify-photo]") as HTMLButtonElement;
+    status.textContent = "Loading photo…";
+    identifyBtn.disabled = true;
+    try {
+      photoPayload = await compressPhoto(file);
+      const thumb = replacePanel.querySelector("[data-replace-thumb]") as HTMLImageElement;
+      thumb.src = photoPayload.dataUrl;
+      thumb.hidden = false;
+      status.textContent = "Photo ready. Click Identify from Photo.";
+    } catch (error) {
+      photoPayload = null;
+      const thumb = replacePanel.querySelector("[data-replace-thumb]") as HTMLImageElement;
+      thumb.hidden = true;
+      status.textContent = error instanceof Error ? error.message : `This browser couldn't decode ${file.name}.`;
+    } finally {
+      identifyBtn.disabled = false;
+    }
   }
 
   async function runIdentify(mode: "url" | "photo") {
     const status = replacePanel.querySelector("[data-replace-status]") as HTMLElement;
-    status.textContent = "Identifying…";
     try {
+      if (mode === "photo") {
+        if (photoLoadPromise) await photoLoadPromise;
+        const fileInput = replacePanel.querySelector("[data-replace-file]") as HTMLInputElement;
+        const fallbackFile = selectedPhotoFile ?? fileInput.files?.[0] ?? null;
+        if (!photoPayload && fallbackFile) {
+          photoLoadPromise = loadPhoto(fallbackFile);
+          await photoLoadPromise;
+        }
+        if (!photoPayload?.dataUrl) {
+          status.textContent = fallbackFile
+            ? status.textContent || "This browser couldn't decode that photo."
+            : "Choose or drop a photo first.";
+          return;
+        }
+      }
+      status.textContent = "Identifying…";
       const slot = selectedSlot();
       const payload =
         mode === "url"
@@ -700,14 +737,37 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
 }
 
 async function compressPhoto(file: File): Promise<{ dataUrl: string; filename: string; hints: Record<string, number> }> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 768 / Math.max(bitmap.width, bitmap.height));
+  try {
+    const bitmap = await createImageBitmap(file);
+    return drawCompressed(bitmap, bitmap.width, bitmap.height, file.name);
+  } catch {
+    try {
+      const image = await loadHtmlImage(file);
+      return drawCompressed(image, image.naturalWidth, image.naturalHeight, file.name);
+    } catch {
+      if (canSendRawImage(file)) {
+        return { dataUrl: await readFileDataUrl(file), filename: file.name, hints: {} };
+      }
+      throw new Error(
+        `This browser couldn't decode ${file.name} (for example, HEIC in Chrome). Export or screenshot it as JPG/PNG, or try Safari.`,
+      );
+    }
+  }
+}
+
+function drawCompressed(
+  source: CanvasImageSource,
+  width: number,
+  height: number,
+  filename: string,
+): { dataUrl: string; filename: string; hints: Record<string, number> } {
+  const scale = Math.min(1, 768 / Math.max(width, height, 1));
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Could not read that photo.");
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
   const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
   let r = 0;
   let g = 0;
@@ -718,11 +778,48 @@ async function compressPhoto(file: File): Promise<{ dataUrl: string; filename: s
     g += pixels[i + 1];
     b += pixels[i + 2];
   }
+  const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+  if (!dataUrl.startsWith("data:image/")) throw new Error("Could not compress that photo.");
   return {
-    dataUrl: canvas.toDataURL("image/jpeg", 0.72),
-    filename: file.name,
+    dataUrl,
+    filename,
     hints: { avgR: r / count, avgG: g / count, avgB: b / count, aspect: canvas.width / canvas.height },
   };
+}
+
+function loadHtmlImage(file: File): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+      URL.revokeObjectURL(url);
+      if (!image.naturalWidth || !image.naturalHeight) reject(new Error("empty image"));
+      else resolve(image);
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("image decode failed"));
+    };
+    image.src = url;
+  });
+}
+
+function canSendRawImage(file: File): boolean {
+  const type = file.type.toLowerCase();
+  return file.size <= 1_500_000 && ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(type);
+}
+
+function readFileDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result ?? "");
+      if (result.startsWith("data:image/")) resolve(result);
+      else reject(new Error("Could not read that photo."));
+    };
+    reader.onerror = () => reject(new Error("Could not read that photo."));
+    reader.readAsDataURL(file);
+  });
 }
 
 function escapeHtml(value: string): string {

@@ -3,10 +3,21 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { CircuitReport, CircuitState } from "../types";
 import { LabAudio } from "./audio";
 import {
-  clampToBreadboard,
+  BOARD_DEPTH,
+  BOARD_FACE_DEPTH,
+  BOARD_FACE_WIDTH,
+  BOARD_WIDTH,
+  HOLE_PITCH,
+  holeX,
+  holeZ,
+} from "./grid";
+import {
   cloneLayout,
   DEFAULT_LAYOUT,
+  ESP32_HEADER,
   PIN_OFFSETS,
+  nextSeatedRotation,
+  snapPoseToHoles,
   worldFromLocal,
   type Layout,
 } from "./layout";
@@ -47,33 +58,35 @@ export interface LabHandle {
 }
 
 const PRESETS: Record<string, { pos: THREE.Vector3; target: THREE.Vector3 }> = {
-  lab: { pos: new THREE.Vector3(1.55, 1.55, 2.15), target: new THREE.Vector3(0, 0.88, 0.04) },
-  overhead: { pos: new THREE.Vector3(0.02, 2.2, 0.55), target: new THREE.Vector3(0, 0.86, 0.04) },
-  esp32: { pos: new THREE.Vector3(-0.34, 1.22, 0.62), target: new THREE.Vector3(-0.34, 0.9, 0.04) },
-  max485: { pos: new THREE.Vector3(0.42, 1.2, 0.78), target: new THREE.Vector3(0.28, 0.9, 0.2) },
+  lab: { pos: new THREE.Vector3(1.55, 1.55, 2.15), target: new THREE.Vector3(0, 0.88, 0) },
+  overhead: { pos: new THREE.Vector3(0.02, 2.2, 0.55), target: new THREE.Vector3(0, 0.86, 0) },
+  esp32: { pos: new THREE.Vector3(DEFAULT_LAYOUT.esp32.x, 1.22, 0.58), target: new THREE.Vector3(DEFAULT_LAYOUT.esp32.x, 0.9, 0) },
+  max485: { pos: new THREE.Vector3(DEFAULT_LAYOUT.max485.x + 0.14, 1.2, 0.7), target: new THREE.Vector3(DEFAULT_LAYOUT.max485.x, 0.9, DEFAULT_LAYOUT.max485.z) },
   meter: { pos: new THREE.Vector3(0.0, 1.7, 1.45), target: new THREE.Vector3(0.0, 1.02, -0.55) },
 };
 
 export const LAB_PINS: PinMeta[] = [
-  pin("esp32.3v3", "3V3", "esp32", 0, 0.91, 0),
-  pin("esp32.gnd", "GND", "esp32", 0, 0.91, 0),
-  pin("esp32.vin", "VIN", "esp32", 0, 0.91, 0),
-  pin("esp32.gpio2", "GPIO2", "esp32", 0, 0.91, 0),
-  pin("esp32.gpio4", "GPIO4", "esp32", 0, 0.91, 0),
-  pin("esp32.gpio16", "GPIO16 RX", "esp32", 0, 0.91, 0),
-  pin("esp32.gpio17", "GPIO17 TX", "esp32", 0, 0.91, 0),
-  pin("res.a", "R", "resistor", 0, 0.91, 0),
-  pin("res.b", "R", "resistor", 0, 0.91, 0),
-  pin("led.anode", "A+", "led", 0, 0.93, 0),
-  pin("led.cathode", "K-", "led", 0, 0.93, 0),
-  pin("max.vcc", "VCC", "max485", 0, 0.91, 0),
-  pin("max.gnd", "GND", "max485", 0, 0.91, 0),
-  pin("max.ro", "RO", "max485", 0, 0.91, 0),
-  pin("max.di", "DI", "max485", 0, 0.91, 0),
-  pin("max.de", "DE", "max485", 0, 0.91, 0),
-  pin("max.re", "RE", "max485", 0, 0.91, 0),
-  pin("max.a", "A", "max485", 0, 0.91, 0),
-  pin("max.b", "B", "max485", 0, 0.91, 0),
+  pin("esp32.3v3", "3V3", "esp32", 0, 0.858, 0),
+  pin("esp32.gnd", "GND", "esp32", 0, 0.858, 0),
+  pin("esp32.vin", "VIN", "esp32", 0, 0.858, 0),
+  pin("esp32.gpio2", "GPIO2", "esp32", 0, 0.858, 0),
+  pin("esp32.gpio4", "GPIO4", "esp32", 0, 0.858, 0),
+  pin("esp32.gpio16", "GPIO16 RX", "esp32", 0, 0.858, 0),
+  pin("esp32.gpio17", "GPIO17 TX", "esp32", 0, 0.858, 0),
+  pin("esp32.gpio18", "GPIO18", "esp32", 0, 0.858, 0),
+  pin("esp32.gpio21", "GPIO21", "esp32", 0, 0.858, 0),
+  pin("res.a", "R", "resistor", 0, 0.858, 0),
+  pin("res.b", "R", "resistor", 0, 0.858, 0),
+  pin("led.anode", "A+", "led", 0, 0.858, 0),
+  pin("led.cathode", "K-", "led", 0, 0.858, 0),
+  pin("max.vcc", "VCC", "max485", 0, 0.858, 0),
+  pin("max.gnd", "GND", "max485", 0, 0.858, 0),
+  pin("max.ro", "RO", "max485", 0, 0.858, 0),
+  pin("max.di", "DI", "max485", 0, 0.858, 0),
+  pin("max.de", "DE", "max485", 0, 0.858, 0),
+  pin("max.re", "RE", "max485", 0, 0.858, 0),
+  pin("max.a", "A", "max485", 0, 0.858, 0),
+  pin("max.b", "B", "max485", 0, 0.858, 0),
   pin("hvac.x", "X", "hvac", 0.92, 0.92, 0.08),
   pin("hvac.y", "Y", "hvac", 0.92, 0.92, 0.18),
   pin("hvac.e", "E", "hvac", 0.92, 0.92, 0.28),
@@ -387,12 +400,12 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
   function breadboardPoint(): { x: number; z: number } | null {
     raycaster.setFromCamera(pointer, camera);
     if (!raycaster.ray.intersectPlane(benchPlane, previewPoint)) return null;
-    return clampToBreadboard(previewPoint.x, previewPoint.z);
+    return { x: previewPoint.x, z: previewPoint.z };
   }
 
   function movePart(partId: string, x: number, z: number, notify: boolean) {
     if (!layout[partId]) return;
-    const next = clampToBreadboard(x, z);
+    const next = snapPoseToHoles(partId, { ...layout[partId], x, z });
     layout[partId].x = next.x;
     layout[partId].z = next.z;
     applyLayout();
@@ -416,8 +429,8 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
       pinMeshes.get(meta.id)?.position.copy(meta.position);
       const label = pinLabels.get(meta.id);
       if (label) {
-        const outward = world.x < 0 ? -0.07 : 0.07;
-        label.position.set(world.x + outward, offset.y + 0.055, world.z);
+        const outward = world.z <= pose.z ? -0.055 : 0.055;
+        label.position.set(world.x, offset.y + 0.04, world.z + outward);
       }
     }
     const ledPose = layout.led;
@@ -496,7 +509,7 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
     },
     rotateSelected() {
       if (!selectedPart || !layout[selectedPart]) return;
-      layout[selectedPart].rot = (layout[selectedPart].rot + 90) % 360;
+      layout[selectedPart] = nextSeatedRotation(selectedPart, layout[selectedPart]);
       applyLayout();
       callbacks.onLayout?.(cloneLayout(layout));
     },
@@ -611,12 +624,12 @@ function buildParts(scene: THREE.Scene): Map<string, THREE.Group> {
 
   const breadboard = new THREE.Group();
   const bb = new THREE.Mesh(
-    new THREE.BoxGeometry(1.62, 0.038, 0.78),
+    new THREE.BoxGeometry(BOARD_WIDTH, 0.038, BOARD_DEPTH),
     new THREE.MeshStandardMaterial({ color: "#f3eee3", roughness: 0.72 }),
   );
   breadboard.add(bb);
   const face = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.58, 0.74),
+    new THREE.PlaneGeometry(BOARD_FACE_WIDTH, BOARD_FACE_DEPTH),
     new THREE.MeshStandardMaterial({ map: breadboardTexture(), roughness: 0.68 }),
   );
   face.rotation.x = -Math.PI / 2;
@@ -624,66 +637,83 @@ function buildParts(scene: THREE.Scene): Map<string, THREE.Group> {
   face.userData = { kind: "breadboard" };
   breadboard.userData = { kind: "breadboard" };
   breadboard.add(face);
-  breadboard.position.set(-0.02, 0.835, 0.04);
+  breadboard.position.set(0, 0.835, 0);
   scene.add(breadboard);
   parts.set("breadboard", breadboard);
 
   const esp = new THREE.Group();
-  const pcb = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.016, 0.24), ghostMat("#121820"));
+  const espLen = (ESP32_HEADER.pins + 1) * HOLE_PITCH;
+  const espWid = Math.abs(holeZ(ESP32_HEADER.frontRow) - holeZ(ESP32_HEADER.backRow)) + HOLE_PITCH * 1.4;
+  const pcb = new THREE.Mesh(new THREE.BoxGeometry(espLen, 0.016, espWid), ghostMat("#121820"));
   pcb.userData.ghostable = true;
   pcb.castShadow = true;
   esp.add(pcb);
-  const shield = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.028, 0.14), ghostMat("#9aa3ad", 0.6));
-  shield.position.set(-0.04, 0.02, 0);
+  const shield = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.028, 0.12), ghostMat("#9aa3ad", 0.6));
+  shield.position.set(-0.02, 0.02, 0);
   shield.userData.ghostable = true;
   esp.add(shield);
-  const usb = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.018, 0.07), ghostMat("#c0c6cc", 0.7));
-  usb.position.set(-0.24, 0.01, 0);
+  const usb = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.018, 0.06), ghostMat("#c0c6cc", 0.7));
+  usb.position.set(-espLen / 2 - 0.012, 0.01, 0);
   usb.userData.ghostable = true;
   esp.add(usb);
-  for (const z of [-0.11, 0.11]) {
-    for (let i = 0; i < 7; i += 1) {
-      const header = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.03, 0.018), ghostMat("#1a1a1a"));
-      header.position.set(-0.16 + i * 0.05, -0.012, z);
+  const headerZ = [holeZ(ESP32_HEADER.backRow), holeZ(ESP32_HEADER.frontRow)];
+  const firstLocalX = holeX(ESP32_HEADER.firstCol) - DEFAULT_LAYOUT.esp32.x;
+  for (const z of headerZ) {
+    for (let i = 0; i < ESP32_HEADER.pins; i += 1) {
+      const header = new THREE.Mesh(new THREE.BoxGeometry(HOLE_PITCH * 0.28, 0.034, HOLE_PITCH * 0.28), ghostMat("#c9b56a", 0.75));
+      header.position.set(firstLocalX + i * HOLE_PITCH, -0.02, z);
       header.userData.ghostable = true;
       esp.add(header);
     }
   }
   addLabel(esp, "ESP32", 0, 0.08, 0);
-  esp.position.set(DEFAULT_LAYOUT.esp32.x, 0.875, DEFAULT_LAYOUT.esp32.z);
+  esp.position.set(DEFAULT_LAYOUT.esp32.x, 0.878, DEFAULT_LAYOUT.esp32.z);
   esp.userData = { kind: "part", id: "esp32", label: "ESP32 DevKit · click to place" };
   scene.add(esp);
   parts.set("esp32", esp);
 
   const resistor = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.1, 16), ghostMat("#d9c39a"));
+  const leadSpan = 6 * HOLE_PITCH;
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, leadSpan * 0.42, 16), ghostMat("#d9c39a"));
   body.rotation.z = Math.PI / 2;
   body.userData.ghostable = true;
   resistor.add(body);
   const bands = ["#c0392b", "#c0392b", "#6b3a1f", "#d4af37"];
   bands.forEach((color, index) => {
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.01, 16), ghostMat(color));
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.008, 16), ghostMat(color));
     band.rotation.z = Math.PI / 2;
-    band.position.x = -0.03 + index * 0.02;
+    band.position.x = -0.024 + index * 0.016;
     band.userData.ghostable = true;
     resistor.add(band);
   });
+  for (const x of [-leadSpan / 2, leadSpan / 2]) {
+    const lead = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.042, 8), ghostMat("#c9b56a", 0.7));
+    lead.position.set(x, -0.028, 0);
+    lead.userData.ghostable = true;
+    resistor.add(lead);
+  }
   addLabel(resistor, "220Ω", 0, 0.06, 0);
-  resistor.position.set(DEFAULT_LAYOUT.resistor.x, 0.885, DEFAULT_LAYOUT.resistor.z);
+  resistor.position.set(DEFAULT_LAYOUT.resistor.x, 0.892, DEFAULT_LAYOUT.resistor.z);
   resistor.userData = { kind: "part", id: "resistor", label: "220 Ω resistor · click to place" };
   scene.add(resistor);
   parts.set("resistor", resistor);
 
   const led = new THREE.Group();
+  for (const x of [-HOLE_PITCH, HOLE_PITCH]) {
+    const lead = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.05, 8), ghostMat("#c9b56a", 0.7));
+    lead.position.set(x, -0.038, 0);
+    lead.userData.ghostable = true;
+    led.add(lead);
+  }
   const ledBody = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.038, 0.042, 0.07, 16),
+    new THREE.CylinderGeometry(0.028, 0.03, 0.055, 16),
     new THREE.MeshStandardMaterial({ color: "#aa2222", transparent: true, opacity: 0.7, emissive: "#5a1a1a", roughness: 0.2 }),
   );
   ledBody.userData.ledBody = true;
   ledBody.userData.ghostable = true;
   led.add(ledBody);
   const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(0.038, 16, 12),
+    new THREE.SphereGeometry(0.028, 16, 12),
     new THREE.MeshStandardMaterial({ color: "#cc3333", transparent: true, opacity: 0.65, emissive: "#5a1a1a" }),
   );
   dome.position.y = 0.03;
@@ -697,15 +727,27 @@ function buildParts(scene: THREE.Scene): Map<string, THREE.Group> {
   parts.set("led", led);
 
   const max = new THREE.Group();
-  const maxPcb = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.014, 0.18), ghostMat("#1f6b4a"));
+  const maxPcb = new THREE.Mesh(
+    new THREE.BoxGeometry(5 * HOLE_PITCH, 0.014, Math.abs(holeZ("j") - holeZ("g")) + HOLE_PITCH * 1.2),
+    ghostMat("#1f6b4a"),
+  );
+  maxPcb.position.x = 0.5 * HOLE_PITCH;
   maxPcb.userData.ghostable = true;
   max.add(maxPcb);
-  const term = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.16), ghostMat("#2f8f5b"));
-  term.position.set(0.14, 0.03, 0);
+  const term = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.08), ghostMat("#2f8f5b"));
+  term.position.set(2.4 * HOLE_PITCH, 0.026, 0);
   term.userData.ghostable = true;
   max.add(term);
-  addLabel(max, "MAX485", 0, 0.08, 0);
-  max.position.set(DEFAULT_LAYOUT.max485.x, 0.868, DEFAULT_LAYOUT.max485.z);
+  for (const row of ["g", "j"] as const) {
+    for (let i = 0; i < 4; i += 1) {
+      const header = new THREE.Mesh(new THREE.BoxGeometry(HOLE_PITCH * 0.28, 0.034, HOLE_PITCH * 0.28), ghostMat("#c9b56a", 0.75));
+      header.position.set((i - 1) * HOLE_PITCH, -0.02, holeZ(row) - DEFAULT_LAYOUT.max485.z);
+      header.userData.ghostable = true;
+      max.add(header);
+    }
+  }
+  addLabel(max, "MAX485", 0.5 * HOLE_PITCH, 0.08, 0);
+  max.position.set(DEFAULT_LAYOUT.max485.x, 0.878, DEFAULT_LAYOUT.max485.z);
   max.userData = { kind: "part", id: "max485", label: "MAX485 module · click to place" };
   scene.add(max);
   parts.set("max485", max);
@@ -727,7 +769,7 @@ function buildPins(scene: THREE.Scene): Map<string, THREE.Mesh> {
   const meshes = new Map<string, THREE.Mesh>();
   for (const meta of LAB_PINS) {
     const mesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.012, 0.012, 0.03, 12),
+      new THREE.CylinderGeometry(0.006, 0.006, 0.028, 10),
       new THREE.MeshStandardMaterial({ color: "#d9c27a", metalness: 0.7, roughness: 0.3 }),
     );
     mesh.position.copy(meta.position);
@@ -735,9 +777,8 @@ function buildPins(scene: THREE.Scene): Map<string, THREE.Mesh> {
     scene.add(mesh);
     meshes.set(meta.id, mesh);
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture(meta.label), depthTest: false }));
-    sprite.scale.set(0.1, 0.038, 1);
-    const outward = meta.position.x < 0 ? -0.07 : 0.07;
-    sprite.position.copy(meta.position).add(new THREE.Vector3(outward, 0.055, 0));
+    sprite.scale.set(0.07, 0.028, 1);
+    sprite.position.copy(meta.position).add(new THREE.Vector3(0, 0.04, 0.055));
     sprite.userData.pinId = meta.id;
     sprite.visible = false;
     scene.add(sprite);

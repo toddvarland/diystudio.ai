@@ -167,10 +167,10 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
         <p>Reposition mode: click a placed part, then drag it, click the breadboard, rotate, or nudge.</p>
         <div class="sim-wire-actions">
           <button type="button" class="guide-btn ghost" data-rotate>Rotate 90°</button>
-          <button type="button" class="guide-btn ghost" data-nudge="-0.027,0">←</button>
-          <button type="button" class="guide-btn ghost" data-nudge="0.027,0">→</button>
-          <button type="button" class="guide-btn ghost" data-nudge="0,-0.027">↑</button>
-          <button type="button" class="guide-btn ghost" data-nudge="0,0.027">↓</button>
+          <button type="button" class="guide-btn ghost" data-nudge="-0.0254,0">←</button>
+          <button type="button" class="guide-btn ghost" data-nudge="0.0254,0">→</button>
+          <button type="button" class="guide-btn ghost" data-nudge="0,-0.0254">↑</button>
+          <button type="button" class="guide-btn ghost" data-nudge="0,0.0254">↓</button>
           <button type="button" class="guide-btn ghost" data-reset-layout>Reset Layout</button>
         </div>
       </div>

@@ -1,3 +1,5 @@
+import { BOARD_COLS, HOLE_PITCH, allHoles, holePosition, holeX, holeZ, snapToHole, type HoleRow } from "./grid";
+
 export interface PartPose {
   x: number;
   z: number;
@@ -8,33 +10,63 @@ export type Layout = Record<string, PartPose>;
 
 export const MOVABLE_PARTS = ["esp32", "resistor", "led", "max485"] as const;
 
-export const DEFAULT_LAYOUT: Layout = {
-  esp32: { x: -0.34, z: 0.04, rot: 0 },
-  resistor: { x: 0.18, z: -0.15, rot: 0 },
-  led: { x: 0.4, z: -0.15, rot: 0 },
-  max485: { x: 0.28, z: 0.22, rot: 0 },
+const ESP_FIRST_COL = 18;
+const ESP_PINS = 15;
+
+export const ESP32_HEADER = {
+  firstCol: ESP_FIRST_COL,
+  pins: ESP_PINS,
+  backRow: "b" as HoleRow,
+  frontRow: "i" as HoleRow,
 };
 
+function espPin(index: number, row: HoleRow): { x: number; z: number } {
+  const hole = holePosition(ESP_FIRST_COL + index, row);
+  return { x: hole.x - holeX(ESP_FIRST_COL + (ESP_PINS - 1) / 2), z: hole.z };
+}
+
+export const DEFAULT_LAYOUT: Layout = {
+  esp32: { x: holeX(ESP_FIRST_COL + (ESP_PINS - 1) / 2), z: 0, rot: 0 },
+  resistor: { x: holeX(43), z: holeZ("c"), rot: 0 },
+  led: { x: holeX(51), z: holeZ("c"), rot: 0 },
+  max485: { x: holeX(41), z: holeZ("i"), rot: 0 },
+};
+
+const REFERENCE_PIN: Record<string, string> = {
+  esp32: "esp32.3v3",
+  resistor: "res.a",
+  led: "led.anode",
+  max485: "max.vcc",
+};
+
+function maxPin(index: number, row: HoleRow): { x: number; z: number } {
+  const hole = holePosition(40 + index, row);
+  const origin = DEFAULT_LAYOUT.max485;
+  return { x: hole.x - origin.x, z: hole.z - origin.z };
+}
+
 export const PIN_OFFSETS: Record<string, { part: string; x: number; z: number; y: number }> = {
-  "esp32.3v3": { part: "esp32", x: -0.14, z: -0.13, y: 0.91 },
-  "esp32.gnd": { part: "esp32", x: -0.05, z: -0.13, y: 0.91 },
-  "esp32.vin": { part: "esp32", x: 0.04, z: -0.13, y: 0.91 },
-  "esp32.gpio2": { part: "esp32", x: -0.14, z: 0.13, y: 0.91 },
-  "esp32.gpio4": { part: "esp32", x: -0.05, z: 0.13, y: 0.91 },
-  "esp32.gpio16": { part: "esp32", x: 0.04, z: 0.13, y: 0.91 },
-  "esp32.gpio17": { part: "esp32", x: 0.13, z: 0.13, y: 0.91 },
-  "res.a": { part: "resistor", x: -0.08, z: 0, y: 0.91 },
-  "res.b": { part: "resistor", x: 0.08, z: 0, y: 0.91 },
-  "led.anode": { part: "led", x: -0.03, z: 0, y: 0.93 },
-  "led.cathode": { part: "led", x: 0.03, z: 0, y: 0.93 },
-  "max.vcc": { part: "max485", x: -0.12, z: -0.1, y: 0.91 },
-  "max.gnd": { part: "max485", x: -0.04, z: -0.1, y: 0.91 },
-  "max.ro": { part: "max485", x: 0.04, z: -0.1, y: 0.91 },
-  "max.di": { part: "max485", x: 0.12, z: -0.1, y: 0.91 },
-  "max.de": { part: "max485", x: -0.12, z: 0.1, y: 0.91 },
-  "max.re": { part: "max485", x: -0.04, z: 0.1, y: 0.91 },
-  "max.a": { part: "max485", x: 0.04, z: 0.1, y: 0.91 },
-  "max.b": { part: "max485", x: 0.12, z: 0.1, y: 0.91 },
+  "esp32.3v3": { part: "esp32", ...espPin(1, "b"), y: 0.858 },
+  "esp32.gnd": { part: "esp32", ...espPin(3, "b"), y: 0.858 },
+  "esp32.vin": { part: "esp32", ...espPin(5, "b"), y: 0.858 },
+  "esp32.gpio2": { part: "esp32", ...espPin(1, "i"), y: 0.858 },
+  "esp32.gpio4": { part: "esp32", ...espPin(3, "i"), y: 0.858 },
+  "esp32.gpio16": { part: "esp32", ...espPin(5, "i"), y: 0.858 },
+  "esp32.gpio17": { part: "esp32", ...espPin(7, "i"), y: 0.858 },
+  "esp32.gpio18": { part: "esp32", ...espPin(8, "i"), y: 0.858 },
+  "esp32.gpio21": { part: "esp32", ...espPin(10, "i"), y: 0.858 },
+  "res.a": { part: "resistor", x: holeX(40) - DEFAULT_LAYOUT.resistor.x, z: 0, y: 0.858 },
+  "res.b": { part: "resistor", x: holeX(46) - DEFAULT_LAYOUT.resistor.x, z: 0, y: 0.858 },
+  "led.anode": { part: "led", x: holeX(50) - DEFAULT_LAYOUT.led.x, z: 0, y: 0.858 },
+  "led.cathode": { part: "led", x: holeX(52) - DEFAULT_LAYOUT.led.x, z: 0, y: 0.858 },
+  "max.vcc": { part: "max485", ...maxPin(0, "g"), y: 0.858 },
+  "max.gnd": { part: "max485", ...maxPin(1, "g"), y: 0.858 },
+  "max.ro": { part: "max485", ...maxPin(2, "g"), y: 0.858 },
+  "max.di": { part: "max485", ...maxPin(3, "g"), y: 0.858 },
+  "max.de": { part: "max485", ...maxPin(0, "j"), y: 0.858 },
+  "max.re": { part: "max485", ...maxPin(1, "j"), y: 0.858 },
+  "max.a": { part: "max485", ...maxPin(2, "j"), y: 0.858 },
+  "max.b": { part: "max485", ...maxPin(3, "j"), y: 0.858 },
 };
 
 export function cloneLayout(layout: Layout = DEFAULT_LAYOUT): Layout {
@@ -42,22 +74,72 @@ export function cloneLayout(layout: Layout = DEFAULT_LAYOUT): Layout {
 }
 
 export function snap(value: number): number {
-  return Math.round(value / 0.027) * 0.027;
+  return snapToHole(value);
 }
 
 export function clampToBreadboard(x: number, z: number): { x: number; z: number } {
+  const minX = holeX(1);
+  const maxX = holeX(BOARD_COLS);
+  const minZ = holeZ("top+");
+  const maxZ = holeZ("bot+");
   return {
-    x: Math.min(0.68, Math.max(-0.72, snap(x))),
-    z: Math.min(0.34, Math.max(-0.28, snap(z))),
+    x: Math.min(maxX, Math.max(minX, snap(x))),
+    z: Math.min(maxZ, Math.max(minZ, z)),
   };
+}
+
+function pinsOnHoles(partId: string, pose: PartPose): boolean {
+  const holes = allHoles();
+  for (const offset of Object.values(PIN_OFFSETS)) {
+    if (offset.part !== partId) continue;
+    const world = worldFromLocal(pose, offset.x, offset.z);
+    const seated = holes.some((hole) => Math.hypot(hole.x - world.x, hole.z - world.z) < 1e-6);
+    if (!seated) return false;
+  }
+  return true;
+}
+
+/** Snap a part so every pin lands in a breadboard hole, preferring the nearest seat. */
+export function snapPoseToHoles(partId: string, pose: PartPose): PartPose {
+  const refId = REFERENCE_PIN[partId];
+  const offset = refId ? PIN_OFFSETS[refId] : undefined;
+  if (!offset) {
+    const hole = clampToBreadboard(pose.x, pose.z);
+    return { ...pose, x: hole.x, z: snap(pose.z) };
+  }
+  const desired = worldFromLocal(pose, offset.x, offset.z);
+  const rotated = worldFromLocal({ x: 0, z: 0, rot: pose.rot }, offset.x, offset.z);
+  let best: PartPose | null = null;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const hole of allHoles()) {
+    const candidate = { ...pose, x: hole.x - rotated.x, z: hole.z - rotated.z };
+    if (!pinsOnHoles(partId, candidate)) continue;
+    const dist = Math.hypot(hole.x - desired.x, hole.z - desired.z);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = candidate;
+    }
+  }
+  return best ?? pose;
+}
+
+/** Rotate to the next orientation whose pins all seat in breadboard holes. */
+export function nextSeatedRotation(partId: string, pose: PartPose): PartPose {
+  for (let step = 1; step <= 4; step += 1) {
+    const candidate = snapPoseToHoles(partId, { ...pose, rot: (pose.rot + step * 90) % 360 });
+    if (pinsOnHoles(partId, candidate)) return candidate;
+  }
+  return pose;
 }
 
 export function worldFromLocal(pose: PartPose, localX: number, localZ: number): { x: number; z: number } {
   const rad = (pose.rot * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
+  const cos = Math.round(Math.cos(rad));
+  const sin = Math.round(Math.sin(rad));
   return {
     x: pose.x + localX * cos + localZ * sin,
     z: pose.z - localX * sin + localZ * cos,
   };
 }
+
+export { HOLE_PITCH };

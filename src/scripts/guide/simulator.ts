@@ -1,7 +1,7 @@
 import { evaluateCircuit } from "./circuit";
 import { LabAudio } from "./lab/audio";
 import { createLab, hasWebGL, type LabHandle } from "./lab/world";
-import type { CircuitReport, CircuitState, Wire } from "./types";
+import type { CircuitReport, CircuitState } from "./types";
 
 const PARTS = [
   { id: "esp32", label: "ESP32" },
@@ -35,6 +35,94 @@ const FALLBACK_PINS = [
   "hvac.e",
 ];
 
+const WIRE_PRESETS: { id: string; label: string; parts: string[]; wires: [string, string][] }[] = [
+  {
+    id: "led-loop",
+    label: "LED + 220 Ω loop",
+    parts: ["esp32", "resistor", "led"],
+    wires: [
+      ["esp32.gpio2", "res.a"],
+      ["res.b", "led.anode"],
+      ["led.cathode", "esp32.gnd"],
+    ],
+  },
+  {
+    id: "max-power",
+    label: "MAX485 power / GND",
+    parts: ["esp32", "max485"],
+    wires: [
+      ["esp32.3v3", "max.vcc"],
+      ["esp32.gnd", "max.gnd"],
+    ],
+  },
+  {
+    id: "uart",
+    label: "UART TX/RX",
+    parts: ["esp32", "max485"],
+    wires: [
+      ["esp32.gpio16", "max.ro"],
+      ["esp32.gpio17", "max.di"],
+    ],
+  },
+  {
+    id: "direction",
+    label: "DE/RE direction",
+    parts: ["esp32", "max485"],
+    wires: [
+      ["esp32.gpio4", "max.de"],
+      ["max.de", "max.re"],
+    ],
+  },
+  {
+    id: "xye",
+    label: "XYE A/B",
+    parts: ["max485"],
+    wires: [
+      ["max.a", "hvac.x"],
+      ["max.b", "hvac.y"],
+    ],
+  },
+  {
+    id: "fault-resistor",
+    label: "Test: missing resistor",
+    parts: ["esp32", "led"],
+    wires: [
+      ["esp32.gpio2", "led.anode"],
+      ["led.cathode", "esp32.gnd"],
+    ],
+  },
+  {
+    id: "fault-led",
+    label: "Test: reversed LED",
+    parts: ["esp32", "resistor", "led"],
+    wires: [
+      ["esp32.gpio2", "res.a"],
+      ["res.b", "led.cathode"],
+      ["led.anode", "esp32.gnd"],
+    ],
+  },
+  {
+    id: "fault-psu",
+    label: "Test: reversed MAX485",
+    parts: ["esp32", "max485"],
+    wires: [
+      ["esp32.3v3", "max.gnd"],
+      ["esp32.gnd", "max.vcc"],
+    ],
+  },
+  {
+    id: "fault-uart",
+    label: "Test: swapped UART",
+    parts: ["esp32", "max485"],
+    wires: [
+      ["esp32.3v3", "max.vcc"],
+      ["esp32.gnd", "max.gnd"],
+      ["esp32.gpio16", "max.di"],
+      ["esp32.gpio17", "max.ro"],
+    ],
+  },
+];
+
 export interface SimulatorHandle {
   getCircuit: () => CircuitState;
   setCircuit: (circuit: CircuitState) => void;
@@ -46,50 +134,65 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   let circuit: CircuitState = { placed: [], wires: [], usbPowered: false, acMarkedLive: false };
   let selectedPin: string | null = null;
   let hvacLocked = true;
+  let wiringMode = false;
+  let expanded = false;
   let changeHandler: ((circuit: CircuitState, report: CircuitReport, eventType: string) => void) | null = null;
   const audio = new LabAudio();
   let lab: LabHandle | null = null;
 
   root.innerHTML = `
-    <div class="sim-toolbar">
-      <div class="sim-parts" role="group" aria-label="Parts tray"></div>
-      <div class="sim-actions">
-        <button type="button" class="guide-btn" data-usb>Plug in USB</button>
-        <button type="button" class="guide-btn ghost" data-live>Mark AC live</button>
+    <div class="sim-shell" data-shell>
+      <div class="sim-menu" role="toolbar" aria-label="Lab controls">
+        <button type="button" class="guide-btn" data-expand>Expand Lab</button>
+        <button type="button" class="guide-btn" data-wire-mode>Add Wiring</button>
+        <button type="button" class="guide-btn ghost" data-preset="lab">Full Lab</button>
+        <button type="button" class="guide-btn ghost" data-preset="overhead">Overhead</button>
+        <button type="button" class="guide-btn ghost" data-preset="esp32">ESP32</button>
+        <button type="button" class="guide-btn ghost" data-preset="max485">MAX485</button>
+        <button type="button" class="guide-btn ghost" data-preset="meter">Meter</button>
+        <button type="button" class="guide-btn ghost" data-usb>Plug in USB</button>
+        <button type="button" class="guide-btn ghost" data-live-menu>Mark AC live</button>
         <button type="button" class="guide-btn ghost" data-reset>Clear wires</button>
         <button type="button" class="guide-btn ghost" data-mute>Sound on</button>
+        <button type="button" class="guide-btn ghost" data-coach-drawer>Step / Coach</button>
+        <span class="sim-pill" data-pill>Bench idle</span>
       </div>
+      <div class="sim-wire-palette" data-wire-palette hidden>
+        <p>Wiring mode: click two pins in 3D, or add a prepared jumper set.</p>
+        <div class="sim-wire-actions" data-wire-actions></div>
+      </div>
+      <div class="sim-coach-drawer" data-coach-panel hidden></div>
+      <div class="sim-toolbar">
+        <div class="sim-parts" role="group" aria-label="Parts tray"></div>
+        <div class="sim-actions">
+          <button type="button" class="guide-btn ghost" data-live>Mark AC live</button>
+        </div>
+      </div>
+      <p class="sim-help">Orbit with drag, zoom with scroll. Use Add Wiring to snap jumpers. Esc exits expanded view.</p>
+      <div class="sim-stage">
+        <canvas class="sim-canvas" data-canvas></canvas>
+        <div class="sim-tooltip" data-tooltip hidden></div>
+        <p class="sim-fallback" data-fallback hidden>This browser has no WebGL, so the 3D lab cannot start. Use the HUD pin buttons below to keep wiring.</p>
+        <div class="sim-fallback-pins" data-fallback-pins hidden></div>
+      </div>
+      <div class="sim-status" data-status></div>
     </div>
-    <div class="sim-presets" role="group" aria-label="Camera presets">
-      <button type="button" class="guide-btn ghost" data-preset="lab">Full Lab</button>
-      <button type="button" class="guide-btn ghost" data-preset="overhead">Overhead Bench</button>
-      <button type="button" class="guide-btn ghost" data-preset="esp32">ESP32 & Breadboard</button>
-      <button type="button" class="guide-btn ghost" data-preset="max485">MAX485 & Bus</button>
-      <button type="button" class="guide-btn ghost" data-preset="meter">Bench Meter</button>
-    </div>
-    <div class="sim-presets" role="group" aria-label="Quick wire and mistake tests">
-      <button type="button" class="guide-btn ghost" data-quick="led-ok">Quick-wire LED</button>
-      <button type="button" class="guide-btn ghost" data-quick="missing-resistor">Test missing resistor</button>
-      <button type="button" class="guide-btn ghost" data-quick="reversed-led">Test reversed LED</button>
-      <button type="button" class="guide-btn ghost" data-quick="reversed-psu">Test reversed MAX485</button>
-      <button type="button" class="guide-btn ghost" data-quick="uart-swap">Test swapped UART</button>
-    </div>
-    <p class="sim-help">Orbit with drag, zoom with scroll. Click a ghost part to place it. Click one pin, then another, to snap a 3D jumper. Click a wire to remove it.</p>
-    <div class="sim-stage">
-      <canvas class="sim-canvas" data-canvas></canvas>
-      <div class="sim-tooltip" data-tooltip hidden></div>
-      <p class="sim-fallback" data-fallback hidden>This browser has no WebGL, so the 3D lab cannot start. Use the HUD pin buttons below to keep wiring.</p>
-      <div class="sim-fallback-pins" data-fallback-pins hidden></div>
-    </div>
-    <div class="sim-status" data-status></div>
   `;
 
+  const shell = root.querySelector("[data-shell]") as HTMLElement;
   const partsEl = root.querySelector(".sim-parts") as HTMLElement;
   const statusEl = root.querySelector("[data-status]") as HTMLElement;
   const tooltipEl = root.querySelector("[data-tooltip]") as HTMLElement;
   const usbBtn = root.querySelector("[data-usb]") as HTMLButtonElement;
   const liveBtn = root.querySelector("[data-live]") as HTMLButtonElement;
+  const liveMenuBtn = root.querySelector("[data-live-menu]") as HTMLButtonElement;
   const canvas = root.querySelector("[data-canvas]") as HTMLCanvasElement;
+  const expandBtn = root.querySelector("[data-expand]") as HTMLButtonElement;
+  const wireBtn = root.querySelector("[data-wire-mode]") as HTMLButtonElement;
+  const palette = root.querySelector("[data-wire-palette]") as HTMLElement;
+  const wireActions = root.querySelector("[data-wire-actions]") as HTMLElement;
+  const coachPanel = root.querySelector("[data-coach-panel]") as HTMLElement;
+  const pill = root.querySelector("[data-pill]") as HTMLElement;
 
   for (const part of PARTS) {
     const button = document.createElement("button");
@@ -101,15 +204,26 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     partsEl.append(button);
   }
 
+  for (const preset of WIRE_PRESETS) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "guide-btn ghost";
+    button.textContent = preset.label;
+    button.addEventListener("click", () => addPreset(preset));
+    wireActions.append(button);
+  }
+
   usbBtn.addEventListener("click", () => {
     circuit.usbPowered = !circuit.usbPowered;
     if (circuit.usbPowered) audio.chime();
     emit(circuit.usbPowered ? "usb-on" : "usb-off");
   });
-  liveBtn.addEventListener("click", () => {
+  const toggleLive = () => {
     circuit.acMarkedLive = !circuit.acMarkedLive;
     emit(circuit.acMarkedLive ? "ac-live" : "ac-isolated");
-  });
+  };
+  liveBtn.addEventListener("click", toggleLive);
+  liveMenuBtn.addEventListener("click", toggleLive);
   root.querySelector("[data-reset]")?.addEventListener("click", () => {
     circuit.wires = [];
     selectedPin = null;
@@ -122,9 +236,18 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   root.querySelectorAll("[data-preset]").forEach((button) => {
     button.addEventListener("click", () => lab?.setPreset((button as HTMLElement).dataset.preset || "lab"));
   });
-  root.querySelectorAll("[data-quick]").forEach((button) => {
-    button.addEventListener("click", () => applyQuick((button as HTMLElement).dataset.quick || ""));
+  expandBtn.addEventListener("click", () => setExpanded(!expanded));
+  wireBtn.addEventListener("click", () => setWiringMode(!wiringMode));
+  root.querySelector("[data-coach-drawer]")?.addEventListener("click", () => {
+    coachPanel.hidden = !coachPanel.hidden;
+    refreshCoachDrawer();
   });
+  window.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (wiringMode) setWiringMode(false);
+    else if (expanded) setExpanded(false);
+  });
+  window.addEventListener("resize", () => lab?.resize());
 
   if (hasWebGL()) {
     lab = createLab(
@@ -161,6 +284,22 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     }
   }
 
+  function setExpanded(next: boolean) {
+    expanded = next;
+    shell.classList.toggle("is-expanded", expanded);
+    document.body.classList.toggle("lab-expanded", expanded);
+    expandBtn.textContent = expanded ? "Exit Full View" : "Expand Lab";
+    requestAnimationFrame(() => lab?.resize());
+  }
+
+  function setWiringMode(next: boolean) {
+    wiringMode = next;
+    selectedPin = null;
+    palette.hidden = !wiringMode;
+    wireBtn.textContent = wiringMode ? "Done Wiring" : "Add Wiring";
+    sync();
+  }
+
   function placePart(partId: string) {
     if (!circuit.placed.includes(partId)) {
       circuit.placed = [...circuit.placed, partId];
@@ -170,7 +309,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   }
 
   function handlePin(pin: string) {
-    const part = pin.split(".")[0] === "esp32" || pin.startsWith("esp32")
+    const part = pin.startsWith("esp32")
       ? "esp32"
       : pin.startsWith("res")
         ? "resistor"
@@ -184,6 +323,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       statusEl.textContent = "XYE terminals stay locked until the isolation gate is confirmed.";
       return;
     }
+    if (!wiringMode) setWiringMode(true);
     if (!selectedPin) {
       selectedPin = pin;
       sync();
@@ -194,37 +334,28 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       sync();
       return;
     }
-    const wire: Wire = { id: crypto.randomUUID(), from: selectedPin, to: pin };
-    circuit.wires = [...circuit.wires, wire];
+    circuit.wires = [...circuit.wires, { id: crypto.randomUUID(), from: selectedPin, to: pin }];
     selectedPin = null;
     audio.snap();
     emit("add-wire");
   }
 
-  function applyQuick(kind: string) {
-    circuit.placed = ["esp32", "resistor", "led", "max485"];
-    circuit.usbPowered = true;
-    if (kind === "led-ok") {
-      circuit.wires = [
-        wire("esp32.gpio2", "res.a"),
-        wire("res.b", "led.anode"),
-        wire("led.cathode", "esp32.gnd"),
-      ];
-    } else if (kind === "missing-resistor") {
-      circuit.wires = [wire("esp32.gpio2", "led.anode"), wire("led.cathode", "esp32.gnd")];
-    } else if (kind === "reversed-led") {
-      circuit.wires = [wire("esp32.gpio2", "res.a"), wire("res.b", "led.cathode"), wire("led.anode", "esp32.gnd")];
-    } else if (kind === "reversed-psu") {
-      circuit.wires = [wire("esp32.3v3", "max.gnd"), wire("esp32.gnd", "max.vcc")];
-    } else if (kind === "uart-swap") {
-      circuit.wires = [
-        wire("esp32.3v3", "max.vcc"),
-        wire("esp32.gnd", "max.gnd"),
-        wire("esp32.gpio16", "max.di"),
-        wire("esp32.gpio17", "max.ro"),
-      ];
+  function addPreset(preset: (typeof WIRE_PRESETS)[number]) {
+    if (preset.id === "xye" && hvacLocked) {
+      statusEl.textContent = "XYE terminals stay locked until the isolation gate is confirmed.";
+      return;
     }
-    emit("quick-wire");
+    for (const part of preset.parts) {
+      if (!circuit.placed.includes(part)) circuit.placed = [...circuit.placed, part];
+    }
+    for (const [from, to] of preset.wires) {
+      const exists = circuit.wires.some(
+        (item) => (item.from === from && item.to === to) || (item.from === to && item.to === from),
+      );
+      if (!exists) circuit.wires = [...circuit.wires, { id: crypto.randomUUID(), from, to }];
+    }
+    audio.snap();
+    emit("add-wire");
   }
 
   function emit(eventType: string) {
@@ -234,17 +365,32 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     changeHandler?.(structuredClone(circuit), report, eventType);
   }
 
+  function refreshCoachDrawer() {
+    const step = document.querySelector("[data-step-title]")?.textContent ?? "Current step";
+    const instruction = document.querySelector("[data-step-instruction]")?.textContent ?? "";
+    const coach = document.querySelector("[data-coach]")?.textContent ?? "";
+    coachPanel.innerHTML = `<strong>${step}</strong><p>${instruction}</p><p>${coach}</p>`;
+  }
+
   function sync() {
     const report = evaluateCircuit(circuit);
     usbBtn.textContent = circuit.usbPowered ? "Unplug USB" : "Plug in USB";
     liveBtn.textContent = circuit.acMarkedLive ? "Mark AC isolated" : "Mark AC live";
+    liveMenuBtn.textContent = liveBtn.textContent;
     statusEl.textContent = report.faults[0]
       ? report.faults[0]
       : report.ledLit
         ? "LED is lit. GPIO2 is driving a safe current."
-        : "Bench is idle. Follow the current step.";
+        : wiringMode && selectedPin
+          ? "Wiring mode: click the second pin to snap the jumper."
+          : wiringMode
+            ? "Wiring mode: click the first pin, or pick a jumper set."
+            : "Bench is idle. Follow the current step.";
     statusEl.dataset.tone = report.faults.length ? "fault" : report.ledLit ? "ok" : "idle";
-    lab?.sync(structuredClone(circuit), report, selectedPin, hvacLocked);
+    pill.textContent = statusEl.textContent;
+    pill.dataset.tone = statusEl.dataset.tone;
+    lab?.sync(structuredClone(circuit), report, selectedPin, hvacLocked, wiringMode);
+    if (!coachPanel.hidden) refreshCoachDrawer();
   }
 
   sync();
@@ -263,8 +409,4 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       changeHandler = handler;
     },
   };
-}
-
-function wire(from: string, to: string): Wire {
-  return { id: crypto.randomUUID(), from, to };
 }

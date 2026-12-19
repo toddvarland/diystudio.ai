@@ -19,8 +19,15 @@ export interface LabCallbacks {
 }
 
 export interface LabHandle {
-  sync: (circuit: CircuitState, report: CircuitReport, selectedPin: string | null, hvacLocked: boolean) => void;
+  sync: (
+    circuit: CircuitState,
+    report: CircuitReport,
+    selectedPin: string | null,
+    hvacLocked: boolean,
+    wiringMode?: boolean,
+  ) => void;
   setPreset: (name: string) => void;
+  resize: () => void;
   dispose: () => void;
 }
 
@@ -113,6 +120,14 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
   }
   const wireGroup = new THREE.Group();
   scene.add(wireGroup);
+  const previewWire = new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(), new THREE.Vector3(0, 0.1, 0), new THREE.Vector3(0.1, 0, 0)]), 12, 0.007, 8, false),
+    new THREE.MeshStandardMaterial({ color: "#f0b89a", transparent: true, opacity: 0.85 }),
+  );
+  previewWire.visible = false;
+  scene.add(previewWire);
+  const benchPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.92);
+  const previewPoint = new THREE.Vector3();
   const hoverRing = new THREE.Mesh(
     new THREE.TorusGeometry(0.028, 0.005, 8, 24),
     new THREE.MeshBasicMaterial({ color: "#e7a07a" }),
@@ -144,6 +159,7 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
   };
   let selectedPin: string | null = null;
   let hvacLocked = true;
+  let wiringMode = false;
   let tween: { t: number; fromPos: THREE.Vector3; toPos: THREE.Vector3; fromTarget: THREE.Vector3; toTarget: THREE.Vector3 } | null =
     null;
   let frame = 0;
@@ -188,6 +204,7 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
       hoverRing.visible = false;
       callbacks.onHover(null);
     }
+    updatePreview(found?.object.userData?.kind === "pin" ? found.object.getWorldPosition(new THREE.Vector3()) : null);
   });
 
   canvas.addEventListener("pointerdown", (event) => {
@@ -270,6 +287,22 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
     positions.needsUpdate = true;
   }
 
+  function updatePreview(pinPoint: THREE.Vector3 | null) {
+    if (!wiringMode || !selectedPin) {
+      previewWire.visible = false;
+      return;
+    }
+    const start = LAB_PINS.find((item) => item.id === selectedPin)?.position;
+    if (!start) return;
+    if (pinPoint) previewPoint.copy(pinPoint);
+    else if (!raycaster.ray.intersectPlane(benchPlane, previewPoint)) return;
+    const mid = start.clone().lerp(previewPoint, 0.5);
+    mid.y += 0.12;
+    previewWire.geometry.dispose();
+    previewWire.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([start, mid, previewPoint]), 16, 0.007, 8, false);
+    previewWire.visible = true;
+  }
+
   function syncScene() {
     for (const [id, group] of parts) {
       const placed = id === "hvac" || id === "breadboard" || circuit.placed.includes(id);
@@ -288,9 +321,12 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
       const label = pinLabels.get(id);
       if (label) label.visible = visible;
       const mat = mesh.material as THREE.MeshStandardMaterial;
-      mat.emissive = new THREE.Color(selectedPin === id ? "#e7a07a" : "#000000");
-      mat.emissiveIntensity = selectedPin === id ? 0.8 : 0;
+      const active = selectedPin === id;
+      mat.emissive = new THREE.Color(active ? "#e7a07a" : wiringMode && visible ? "#7CFFB2" : "#000000");
+      mat.emissiveIntensity = active ? 0.9 : wiringMode && visible ? 0.45 : 0;
+      mesh.scale.setScalar(wiringMode && visible ? 1.25 : 1);
     }
+    if (!wiringMode || !selectedPin) previewWire.visible = false;
     while (wireGroup.children.length) wireGroup.remove(wireGroup.children[0]);
     for (const wire of circuit.wires) {
       const a = LAB_PINS.find((item) => item.id === wire.from);
@@ -310,15 +346,17 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
   }
 
   return {
-    sync(nextCircuit, nextReport, nextSelected, locked) {
+    sync(nextCircuit, nextReport, nextSelected, locked, nextWiring = false) {
       circuit = nextCircuit;
       report = nextReport;
       selectedPin = nextSelected;
       hvacLocked = locked;
+      wiringMode = nextWiring;
       const hvac = parts.get("hvac");
       if (hvac) hvac.userData.locked = hvacLocked;
       syncScene();
     },
+    resize,
     setPreset(name) {
       const preset = PRESETS[name] ?? PRESETS.lab;
       tween = {

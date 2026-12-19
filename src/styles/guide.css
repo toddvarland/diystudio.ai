@@ -295,6 +295,13 @@
   gap: 0.35rem;
 }
 
+.sim-replace [data-slot] {
+  max-width: 9.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .sim-replace [data-slot].is-active {
   border-color: var(--copper);
 }

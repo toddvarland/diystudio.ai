@@ -296,11 +296,11 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   wireBtn.addEventListener("click", () => setWiringMode(!wiringMode));
   repositionBtn.addEventListener("click", () => setRepositionMode(!repositionMode));
   replaceBtn.addEventListener("click", () => setReplaceMode(!replaceMode));
-  root.querySelector("[data-dual-board]")?.addEventListener("click", () => {
+  root.querySelector("button[data-dual-board]")?.addEventListener("click", () => {
     dualManual = true;
     dualBoard = !dualBoard;
     lab?.setDualBoard(dualBoard, components.esp32?.specs?.rowSpan ?? 9);
-    (root.querySelector("[data-dual-board]") as HTMLButtonElement).textContent = dualBoard ? "Single Board" : "Dual Board";
+    (root.querySelector("button[data-dual-board]") as HTMLButtonElement).textContent = dualBoard ? "Single Board" : "Dual Board";
     shell.dataset.dualBoard = dualBoard ? "true" : "false";
   });
   wireReplacePanel();
@@ -555,7 +555,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     return (replacePanel.querySelector("[data-slot].is-active") as HTMLElement | null)?.dataset.slot || "esp32";
   }
 
-  function renderReplaceSlots() {
+  function renderReplaceSlots(activeSlot = selectedSlot()) {
     const wrap = replacePanel.querySelector("[data-replace-slots]") as HTMLElement;
     wrap.innerHTML = "";
     for (const part of PARTS) {
@@ -563,17 +563,27 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       button.type = "button";
       button.className = "guide-btn ghost";
       button.dataset.slot = part.id;
-      button.textContent = components[part.id]?.name || part.label;
-        button.addEventListener("click", () => {
-        wrap.querySelectorAll("[data-slot]").forEach((item) => item.classList.remove("is-active"));
-        button.classList.add("is-active");
-        (replacePanel.querySelector("[data-restore]") as HTMLElement).hidden = !components[part.id];
-        clearIdentifyResult();
-      });
+      const name = components[part.id]?.name || part.label;
+      button.textContent = name.length > 18 ? `${name.slice(0, 16)}…` : name;
+      button.title = name;
+      if (part.id === activeSlot) button.classList.add("is-active");
+      button.addEventListener("click", () => selectReplaceSlot(part.id));
       wrap.append(button);
     }
-    (wrap.querySelector("[data-slot]") as HTMLElement | null)?.classList.add("is-active");
-    (replacePanel.querySelector("[data-restore]") as HTMLElement).hidden = !components.esp32;
+    (replacePanel.querySelector("[data-restore]") as HTMLElement).hidden = !components[activeSlot];
+  }
+
+  function selectReplaceSlot(slot: string) {
+    replacePanel.querySelectorAll("[data-slot]").forEach((item) => {
+      item.classList.toggle("is-active", (item as HTMLElement).dataset.slot === slot);
+    });
+    (replacePanel.querySelector("[data-restore]") as HTMLElement).hidden = !components[slot];
+    clearIdentifyResult();
+    (replacePanel.querySelector("[data-replace-url-input]") as HTMLInputElement).value = "";
+    (replacePanel.querySelector("[data-replace-url-note]") as HTMLInputElement).value = "";
+    (replacePanel.querySelector("[data-replace-photo-note]") as HTMLInputElement).value = "";
+    (replacePanel.querySelector("[data-replace-status]") as HTMLElement).textContent = "";
+    replacePanel.scrollTop = 0;
   }
 
   function wireReplacePanel() {
@@ -598,7 +608,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       if (slot === "esp32" && !dualManual) dualBoard = false;
       lab?.setDualBoard(dualBoard, components.esp32?.specs?.rowSpan ?? 9);
       lab?.applyComponents(components);
-      (root.querySelector("[data-dual-board]") as HTMLButtonElement).textContent = dualBoard ? "Single Board" : "Dual Board";
+      (root.querySelector("button[data-dual-board]") as HTMLButtonElement).textContent = dualBoard ? "Single Board" : "Dual Board";
       shell.dataset.dualBoard = dualBoard ? "true" : "false";
       renderReplaceSlots();
       emitReplace(slot, null);
@@ -753,9 +763,12 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     if (slot === "esp32" && (specs.rowSpan ?? 9) >= 10) dualBoard = true;
     lab?.setDualBoard(dualBoard, specs.rowSpan ?? components.esp32?.specs?.rowSpan ?? 9);
     lab?.applyComponents(components);
-    (root.querySelector("[data-dual-board]") as HTMLButtonElement).textContent = dualBoard ? "Single Board" : "Dual Board";
+    (root.querySelector("button[data-dual-board]") as HTMLButtonElement).textContent = dualBoard ? "Single Board" : "Dual Board";
     shell.dataset.dualBoard = dualBoard ? "true" : "false";
-    renderReplaceSlots();
+    renderReplaceSlots(slot);
+    clearIdentifyResult();
+    (replacePanel.querySelector("[data-replace-status]") as HTMLElement).textContent = `Replaced ${name}. Choose another component to replace.`;
+    replacePanel.scrollTop = 0;
     emitReplace(slot, components[slot]);
   }
 

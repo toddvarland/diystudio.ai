@@ -134,6 +134,8 @@ const urlIdentify = await req("/api/guide/identify-component", {
 });
 assert(urlIdentify.status === 200, "url identify failed");
 assert(String(urlIdentify.data.name).includes("ESP32-S3"), "url identify missed ESP32-S3");
+assert(urlIdentify.data.specs.pinCount === 19, "ESP32-S3 pinCount should be pins per side");
+assert(!urlIdentify.data.warnings.some((warning) => String(warning).includes("longer than a 63-column")), "38-pin ESP32 should fit a 63-column breadboard");
 assert(urlIdentify.data.source === "URL Metadata" || urlIdentify.data.source === "Local Heuristics", "zero-key URL source must stay local");
 
 const photoIdentify = await req("/api/guide/identify-component", {

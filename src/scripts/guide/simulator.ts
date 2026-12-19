@@ -689,7 +689,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       <p>Confidence: ${escapeHtml(String(result.confidence ?? ""))} · Source: ${escapeHtml(String(result.source ?? ""))}</p>
       <label>Part name <input data-edit-name value="${escapeAttr(String(result.name ?? ""))}" /></label>
       <label>Logic voltage <input data-edit-voltage value="${escapeAttr(String(specs.logicVoltage ?? ""))}" /></label>
-      <label>Pin count <input data-edit-pins value="${escapeAttr(String(specs.pinCount ?? ""))}" /></label>
+      <label>${result.slot === "esp32" || result.slot === "max485" ? "Pins / side" : "Pin count"} <input data-edit-pins value="${escapeAttr(String(specs.pinCount ?? ""))}" /></label>
       <label>Row span <input data-edit-span value="${escapeAttr(String(specs.rowSpan ?? ""))}" /></label>
       <label>Resistance Ω <input data-edit-ohms value="${escapeAttr(String(specs.resistanceOhms ?? ""))}" /></label>
       <label>LED color <input data-edit-color value="${escapeAttr(String(specs.ledColor ?? ""))}" /></label>

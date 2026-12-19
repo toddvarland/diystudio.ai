@@ -48,7 +48,7 @@ export function compatibilityWarnings(slot: BenchSlot, specs: ComponentSpecs): s
   if (slot === "max485" && /max485|5\s*v/.test(`${specs.logicVoltage ?? ""}`.toLowerCase()) && !voltage.includes("3.3")) {
     warnings.push("A classic MAX485 is a 5 V transceiver. Prefer a 3.3 V part such as MAX3485 on this bench.");
   }
-  if (slot === "esp32" && (specs.pinCount ?? 15) > 26) {
+  if (slot === "esp32" && (specs.pinCount ?? 15) > 45) {
     warnings.push("This ESP32 is longer than a 63-column breadboard can seat with room at both ends.");
   }
   if (slot === "esp32" && (specs.rowSpan ?? 9) >= 10) {
@@ -149,9 +149,10 @@ function sourceFor(env: Env, photo: boolean): IdentifySource {
 
 function normalizeSpecs(slot: BenchSlot, specs: ComponentSpecs): ComponentSpecs {
   if (slot === "esp32") {
+    const rawPins = specs.pinCount || 15;
     return {
       logicVoltage: specs.logicVoltage || "3.3V",
-      pinCount: specs.pinCount || 15,
+      pinCount: rawPins >= 24 ? Math.round(rawPins / 2) : rawPins,
       rowSpan: specs.rowSpan || 9,
       pcbColor: specs.pcbColor || "#121820",
     };
@@ -333,7 +334,7 @@ async function fetchPublic(start: URL): Promise<string> {
 }
 
 async function askModel(env: Env, slot: BenchSlot, text: string, imageDataUrl: string | null): Promise<{ name: string; confidence: "high" | "medium" | "low"; specs: ComponentSpecs } | null> {
-  const prompt = `Identify the electronics part for bench slot ${slot}. Return only JSON with keys name, confidence (high|medium|low), logicVoltage, pinCount, rowSpan, resistanceOhms, ledColor, pcbColor. Use null for unknown specs. Context:\n${text.slice(0, 3500)}`;
+  const prompt = `Identify the electronics part for bench slot ${slot}. Return only JSON with keys name, confidence (high|medium|low), logicVoltage, pinCount, rowSpan, resistanceOhms, ledColor, pcbColor. Use null for unknown specs. For slot esp32, pinCount means pins per side, not the total of both header rows: 15 for a 30-pin DevKit, 19 for a 38-pin DevKit, and 22 for a 44-pin ESP32-S3. rowSpan is the breadboard pitch count between the two header rows. Context:\n${text.slice(0, 3500)}`;
   try {
     const raw = await complete(env, prompt, imageDataUrl);
     const jsonText = raw.match(/\{[\s\S]*\}/)?.[0];

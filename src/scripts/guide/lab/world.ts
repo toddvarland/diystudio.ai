@@ -25,7 +25,7 @@ import {
   worldFromLocal,
   type Layout,
 } from "./layout";
-import { breadboardTexture, labelTexture, matTexture, psuTexture, scopeTexture, woodTexture } from "./textures";
+import { breadboardTexture, fitLabelSprite, labelTexture, matTexture, psuTexture, scopeTexture, shortenLabel, woodTexture } from "./textures";
 
 export interface PinMeta {
   id: string;
@@ -452,8 +452,15 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
       pinMeshes.get(meta.id)?.position.copy(meta.position);
       const label = pinLabels.get(meta.id);
       if (label) {
-        const outward = world.z <= pose.z ? -0.055 : 0.055;
-        label.position.set(world.x, offset.y + 0.04, world.z + outward);
+        const side = world.z <= pose.z ? -1 : 1;
+        const row = LAB_PINS.filter((item) => {
+          const other = PIN_OFFSETS[item.id];
+          return other?.part === meta.part && (other.z <= 0 ? -1 : 1) === (offset.z <= 0 ? -1 : 1);
+        });
+        const lane = row.findIndex((item) => item.id === meta.id) % 3;
+        const lift = 0.034 + lane * 0.05;
+        const outward = side * (0.07 + lane * 0.016);
+        label.position.set(world.x, offset.y + lift, world.z + outward);
       }
     }
     const ledPose = layout.led;
@@ -736,7 +743,7 @@ function buildParts(scene: THREE.Scene): Map<string, THREE.Group> {
       esp.add(header);
     }
   }
-  addLabel(esp, "ESP32", 0, 0.08, 0);
+  addLabel(esp, "ESP32", 0, 0.2, 0);
   esp.position.set(DEFAULT_LAYOUT.esp32.x, 0.878, DEFAULT_LAYOUT.esp32.z);
   esp.userData = { kind: "part", id: "esp32", label: "ESP32 DevKit · click to place" };
   scene.add(esp);
@@ -817,7 +824,7 @@ function buildParts(scene: THREE.Scene): Map<string, THREE.Group> {
       max.add(header);
     }
   }
-  addLabel(max, "MAX485", 0.5 * HOLE_PITCH, 0.08, 0);
+  addLabel(max, "MAX485", 0.5 * HOLE_PITCH, 0.22, 0);
   max.position.set(DEFAULT_LAYOUT.max485.x, 0.878, DEFAULT_LAYOUT.max485.z);
   max.userData = { kind: "part", id: "max485", label: "MAX485 module · click to place" };
   scene.add(max);
@@ -848,7 +855,8 @@ function buildPins(scene: THREE.Scene): Map<string, THREE.Mesh> {
     scene.add(mesh);
     meshes.set(meta.id, mesh);
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture(meta.label), depthTest: false }));
-    sprite.scale.set(0.07, 0.028, 1);
+    sprite.renderOrder = 12;
+    fitLabelSprite(sprite, meta.label, 0.02);
     sprite.position.copy(meta.position).add(new THREE.Vector3(0, 0.04, 0.055));
     sprite.userData.pinId = meta.id;
     sprite.visible = false;
@@ -914,8 +922,7 @@ function setPartLabel(group: THREE.Group | undefined, text: string) {
   if (!sprite) return;
   const material = sprite.material as THREE.SpriteMaterial;
   material.map?.dispose();
-  material.map = labelTexture(text.slice(0, 18));
-  material.needsUpdate = true;
+  fitLabelSprite(sprite, shortenLabel(text, 24), 0.045);
 }
 
 function tintPart(group: THREE.Group | undefined, color?: string) {
@@ -966,7 +973,8 @@ function ghostMat(color: string, metalness = 0.1) {
 
 function addLabel(group: THREE.Group, text: string, x: number, y: number, z: number) {
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture(text), depthTest: false }));
-  sprite.scale.set(0.16, 0.06, 1);
+  sprite.renderOrder = 11;
+  fitLabelSprite(sprite, shortenLabel(text, 24), 0.045);
   sprite.position.set(x, y, z);
   group.add(sprite);
 }

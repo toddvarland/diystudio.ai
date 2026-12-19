@@ -24,17 +24,46 @@ export function canvasTexture(draw: (ctx: CanvasRenderingContext2D, w: number, h
   return texture;
 }
 
-export function labelTexture(text: string, fg = "#f3efe6", bg = "rgba(20,16,12,0.72)"): THREE.CanvasTexture {
-  return canvasTexture((ctx, w, h) => {
-    ctx.clearRect(0, 0, w, h);
+export function shortenLabel(text: string, max = 24): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= max) return trimmed;
+  return `${trimmed.slice(0, Math.max(1, max - 1))}…`;
+}
+
+export function labelTexture(text: string, fg = "#f7f1e6", bg = "rgba(12,10,8,0.9)"): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  const font = "bold 42px sans-serif";
+  const padX = 20;
+  const padY = 14;
+  if (ctx) ctx.font = font;
+  const textWidth = ctx ? Math.ceil(ctx.measureText(text).width) : text.length * 24;
+  canvas.width = Math.max(48, textWidth + padX * 2);
+  canvas.height = 42 + padY * 2;
+  if (ctx) {
+    ctx.font = font;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = fg;
-    ctx.font = "bold 64px sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(text, w / 2, h / 2);
-  }, 256, 96);
+    ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export function fitLabelSprite(sprite: THREE.Sprite, text: string, height: number) {
+  const material = sprite.material as THREE.SpriteMaterial;
+  material.map?.dispose();
+  const map = labelTexture(text);
+  material.map = map;
+  material.needsUpdate = true;
+  const image = map.image as HTMLCanvasElement;
+  sprite.scale.set(height * (image.width / image.height), height, 1);
 }
 
 export function woodTexture(): THREE.CanvasTexture {

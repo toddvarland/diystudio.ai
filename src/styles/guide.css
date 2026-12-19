@@ -200,11 +200,47 @@
   font-weight: 700;
 }
 
-.sim-svg {
+.sim-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.45rem;
+}
+
+.sim-stage {
+  position: relative;
+  margin-top: 0.55rem;
+}
+
+.sim-canvas {
+  display: block;
   width: 100%;
-  height: auto;
-  background: #efe4c8;
+  height: min(62vh, 560px);
+  background: #2a241c;
   border: 1px solid var(--line);
+  cursor: grab;
+}
+
+.sim-tooltip {
+  position: absolute;
+  left: 0.75rem;
+  bottom: 0.75rem;
+  padding: 0.35rem 0.55rem;
+  background: rgba(20, 16, 12, 0.82);
+  color: #f3efe6;
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+
+.sim-fallback,
+.sim-fallback-pins {
+  margin-top: 0.55rem;
+}
+
+.sim-fallback-pins {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
 }
 
 .sim-board {

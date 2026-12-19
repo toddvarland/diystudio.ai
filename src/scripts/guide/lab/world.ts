@@ -1,0 +1,578 @@
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import type { CircuitReport, CircuitState } from "../types";
+import { LabAudio } from "./audio";
+import { labelTexture, matTexture, psuTexture, scopeTexture, woodTexture } from "./textures";
+
+export interface PinMeta {
+  id: string;
+  label: string;
+  part: string;
+  position: THREE.Vector3;
+}
+
+export interface LabCallbacks {
+  onPin: (pinId: string) => void;
+  onPart: (partId: string) => void;
+  onWire: (wireId: string) => void;
+  onHover: (label: string | null) => void;
+}
+
+export interface LabHandle {
+  sync: (circuit: CircuitState, report: CircuitReport, selectedPin: string | null, hvacLocked: boolean) => void;
+  setPreset: (name: string) => void;
+  dispose: () => void;
+}
+
+const PRESETS: Record<string, { pos: THREE.Vector3; target: THREE.Vector3 }> = {
+  lab: { pos: new THREE.Vector3(1.8, 1.7, 2.4), target: new THREE.Vector3(0, 0.85, 0) },
+  overhead: { pos: new THREE.Vector3(0.05, 2.6, 0.15), target: new THREE.Vector3(0, 0.8, 0) },
+  esp32: { pos: new THREE.Vector3(-0.15, 1.35, 1.05), target: new THREE.Vector3(-0.05, 0.88, -0.02) },
+  max485: { pos: new THREE.Vector3(0.55, 1.2, 0.9), target: new THREE.Vector3(0.28, 0.86, 0.18) },
+  meter: { pos: new THREE.Vector3(-1.35, 1.25, 0.7), target: new THREE.Vector3(-1.15, 0.95, -0.15) },
+};
+
+export const LAB_PINS: PinMeta[] = [
+  pin("esp32.3v3", "3V3", "esp32", -0.48, 0.9, -0.08),
+  pin("esp32.gnd", "GND", "esp32", -0.48, 0.9, 0.0),
+  pin("esp32.vin", "VIN", "esp32", -0.48, 0.9, 0.08),
+  pin("esp32.gpio2", "GPIO2", "esp32", -0.22, 0.9, -0.08),
+  pin("esp32.gpio4", "GPIO4", "esp32", -0.22, 0.9, 0.0),
+  pin("esp32.gpio16", "GPIO16 RX", "esp32", -0.22, 0.9, 0.08),
+  pin("esp32.gpio17", "GPIO17 TX", "esp32", -0.22, 0.9, 0.16),
+  pin("res.a", "R", "resistor", 0.08, 0.9, -0.18),
+  pin("res.b", "R", "resistor", 0.22, 0.9, -0.18),
+  pin("led.anode", "A+", "led", 0.34, 0.92, -0.22),
+  pin("led.cathode", "K-", "led", 0.34, 0.92, -0.1),
+  pin("max.vcc", "VCC", "max485", 0.08, 0.9, 0.16),
+  pin("max.gnd", "GND", "max485", 0.08, 0.9, 0.24),
+  pin("max.ro", "RO", "max485", 0.08, 0.9, 0.32),
+  pin("max.di", "DI", "max485", 0.08, 0.9, 0.4),
+  pin("max.de", "DE", "max485", 0.42, 0.9, 0.16),
+  pin("max.re", "RE", "max485", 0.42, 0.9, 0.24),
+  pin("max.a", "A", "max485", 0.42, 0.9, 0.32),
+  pin("max.b", "B", "max485", 0.42, 0.9, 0.4),
+  pin("hvac.x", "X", "hvac", 0.78, 0.92, 0.12),
+  pin("hvac.y", "Y", "hvac", 0.78, 0.92, 0.22),
+  pin("hvac.e", "E", "hvac", 0.78, 0.92, 0.32),
+];
+
+function pin(id: string, label: string, part: string, x: number, y: number, z: number): PinMeta {
+  return { id, label, part, position: new THREE.Vector3(x, y, z) };
+}
+
+export function hasWebGL(): boolean {
+  try {
+    const canvas = document.createElement("canvas");
+    return Boolean(canvas.getContext("webgl2") || canvas.getContext("webgl"));
+  } catch {
+    return false;
+  }
+}
+
+export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _audio?: LabAudio): LabHandle {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color("#2a241c");
+  scene.fog = new THREE.Fog("#2a241c", 6, 12);
+
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 30);
+  camera.position.copy(PRESETS.lab.pos);
+
+  const controls = new OrbitControls(camera, canvas);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.target.copy(PRESETS.lab.target);
+  controls.maxPolarAngle = Math.PI * 0.49;
+  controls.minDistance = 0.45;
+  controls.maxDistance = 4.5;
+
+  scene.add(new THREE.HemisphereLight("#f3efe6", "#3a2a1c", 1.05));
+  scene.add(new THREE.AmbientLight("#f0e2cc", 0.28));
+  const lamp = new THREE.SpotLight("#ffe2b8", 22, 6, Math.PI / 5, 0.35, 1.2);
+  lamp.position.set(-0.7, 2.15, 0.55);
+  lamp.castShadow = true;
+  lamp.shadow.mapSize.set(1024, 1024);
+  scene.add(lamp);
+  scene.add(lamp.target);
+  lamp.target.position.set(0, 0.8, 0);
+
+  buildRoom(scene);
+  const psuScreen = makeScreen(scene, -1.18, 1.02, -0.22, 0.34, 0.18);
+  const scopeScreen = makeScreen(scene, 1.18, 1.08, -0.18, 0.38, 0.2);
+  const parts = buildParts(scene);
+  const pinMeshes = buildPins(scene);
+  const pinLabels = new Map<string, THREE.Sprite>();
+  for (const child of scene.children) {
+    if (child instanceof THREE.Sprite && child.userData.pinId) pinLabels.set(String(child.userData.pinId), child);
+  }
+  const wireGroup = new THREE.Group();
+  scene.add(wireGroup);
+  const hoverRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.028, 0.005, 8, 24),
+    new THREE.MeshBasicMaterial({ color: "#e7a07a" }),
+  );
+  hoverRing.rotation.x = Math.PI / 2;
+  hoverRing.visible = false;
+  scene.add(hoverRing);
+
+  const ledLight = new THREE.PointLight("#ff4d4d", 0, 0.6);
+  ledLight.position.set(0.34, 1.02, -0.16);
+  scene.add(ledLight);
+  const faultLight = new THREE.PointLight("#ff3b2f", 0, 1.4);
+  faultLight.position.set(0, 1.05, 0);
+  scene.add(faultLight);
+
+  const particles = makeParticles();
+  scene.add(particles.points);
+
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+  let circuit: CircuitState = { placed: [], wires: [], usbPowered: false, acMarkedLive: false };
+  let report: CircuitReport = {
+    mistakes: [],
+    ledLit: false,
+    ledSafe: false,
+    max485Safe: false,
+    xyeSafe: false,
+    faults: [],
+  };
+  let selectedPin: string | null = null;
+  let hvacLocked = true;
+  let tween: { t: number; fromPos: THREE.Vector3; toPos: THREE.Vector3; fromTarget: THREE.Vector3; toTarget: THREE.Vector3 } | null =
+    null;
+  let frame = 0;
+  let disposed = false;
+  const timer = new THREE.Timer();
+
+  function resize() {
+    const width = canvas.clientWidth || 640;
+    const height = canvas.clientHeight || 420;
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+  }
+
+  function pointerFromEvent(event: PointerEvent) {
+    const rect = canvas.getBoundingClientRect();
+    pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  }
+
+  function hit() {
+    raycaster.setFromCamera(pointer, camera);
+    const objects = [...pinMeshes.values(), ...parts.values(), ...wireGroup.children];
+    return raycaster.intersectObjects(objects, true)[0] ?? null;
+  }
+
+  canvas.addEventListener("pointermove", (event) => {
+    pointerFromEvent(event);
+    const found = hit();
+    const data = found?.object.userData ?? {};
+    if (data.kind === "pin") {
+      hoverRing.visible = true;
+      hoverRing.position.copy(found!.object.getWorldPosition(new THREE.Vector3()));
+      callbacks.onHover(String(data.label));
+    } else if (data.kind === "part") {
+      hoverRing.visible = false;
+      callbacks.onHover(String(data.label));
+    } else if (data.kind === "wire") {
+      hoverRing.visible = false;
+      callbacks.onHover("Jumper wire · click to remove");
+    } else {
+      hoverRing.visible = false;
+      callbacks.onHover(null);
+    }
+  });
+
+  canvas.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    pointerFromEvent(event);
+    const found = hit();
+    const data = found?.object.userData ?? {};
+    if (data.kind === "pin") callbacks.onPin(String(data.id));
+    else if (data.kind === "part") callbacks.onPart(String(data.id));
+    else if (data.kind === "wire") callbacks.onWire(String(data.id));
+  });
+
+  const observer = new ResizeObserver(resize);
+  observer.observe(canvas);
+  resize();
+
+  function animate() {
+    if (disposed) return;
+    frame = requestAnimationFrame(animate);
+    timer.update();
+    const t = timer.getElapsed();
+    if (tween) {
+      tween.t = Math.min(1, tween.t + 0.035);
+      const k = 1 - (1 - tween.t) ** 3;
+      camera.position.lerpVectors(tween.fromPos, tween.toPos, k);
+      controls.target.lerpVectors(tween.fromTarget, tween.toTarget, k);
+      if (tween.t >= 1) tween = null;
+    }
+    controls.update();
+    updateLiveDisplays(t);
+    updateParticles(t);
+    renderer.render(scene, camera);
+  }
+  animate();
+
+  function updateLiveDisplays(t: number) {
+    const alert = report.mistakes.some((item) =>
+      ["missing-resistor", "reversed-polarity", "power-short", "five-volt-ro"].includes(item),
+    );
+    const psu = psuTexture(
+      circuit.usbPowered ? "3.30" : "0.00",
+      circuit.usbPowered ? (alert ? "0.48" : report.ledLit ? "0.06" : "0.02") : "0.00",
+      Boolean(circuit.usbPowered && alert),
+    );
+    (psuScreen.material as THREE.MeshBasicMaterial).map = psu;
+    const scopeMode = !circuit.usbPowered
+      ? "idle"
+      : report.mistakes.includes("uart-swapped")
+        ? "uart-error"
+        : report.faults.length
+          ? "fault"
+          : report.max485Safe
+            ? "ok"
+            : "idle";
+    (scopeScreen.material as THREE.MeshBasicMaterial).map = scopeTexture(scopeMode, t);
+    ledLight.intensity = report.ledLit ? 5.2 + Math.sin(t * 4) * 0.4 : 0;
+    faultLight.intensity = circuit.usbPowered && report.faults.length ? 1.4 + Math.sin(t * 10) * 0.4 : 0;
+    const led = parts.get("led");
+    if (led) {
+      led.traverse((child) => {
+        if (child instanceof THREE.Mesh && child.userData.ledBody) {
+          const mat = child.material as THREE.MeshStandardMaterial;
+          mat.emissive = new THREE.Color(report.ledLit ? "#ff3b3b" : report.mistakes.includes("reversed-led") ? "#3a1010" : "#5a1a1a");
+          mat.emissiveIntensity = report.ledLit ? 4.5 : 0.15;
+        }
+      });
+    }
+  }
+
+  function updateParticles(t: number) {
+    const active = circuit.usbPowered && report.faults.length > 0;
+    particles.points.visible = active;
+    if (!active) return;
+    const positions = particles.points.geometry.getAttribute("position") as THREE.BufferAttribute;
+    for (let i = 0; i < positions.count; i += 1) {
+      const y = ((t * 0.35 + i * 0.07) % 0.45) + 0.9;
+      positions.setY(i, y);
+      positions.setX(i, Math.sin(t * 2 + i) * 0.08);
+    }
+    positions.needsUpdate = true;
+  }
+
+  function syncScene() {
+    for (const [id, group] of parts) {
+      const placed = id === "hvac" || id === "breadboard" || circuit.placed.includes(id);
+      group.visible = true;
+      group.traverse((child) => {
+        if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshStandardMaterial && child.userData.ghostable) {
+          child.material.transparent = !placed;
+          child.material.opacity = placed ? 1 : 0.28;
+        }
+      });
+    }
+    for (const [id, mesh] of pinMeshes) {
+      const meta = LAB_PINS.find((item) => item.id === id)!;
+      const visible = meta.part === "hvac" || circuit.placed.includes(meta.part);
+      mesh.visible = visible;
+      const label = pinLabels.get(id);
+      if (label) label.visible = visible;
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      mat.emissive = new THREE.Color(selectedPin === id ? "#e7a07a" : "#000000");
+      mat.emissiveIntensity = selectedPin === id ? 0.8 : 0;
+    }
+    while (wireGroup.children.length) wireGroup.remove(wireGroup.children[0]);
+    for (const wire of circuit.wires) {
+      const a = LAB_PINS.find((item) => item.id === wire.from);
+      const b = LAB_PINS.find((item) => item.id === wire.to);
+      if (!a || !b) continue;
+      const mid = a.position.clone().lerp(b.position, 0.5);
+      mid.y += 0.12;
+      const curve = new THREE.CatmullRomCurve3([a.position, mid, b.position]);
+      const mesh = new THREE.Mesh(
+        new THREE.TubeGeometry(curve, 24, 0.008, 8, false),
+        new THREE.MeshStandardMaterial({ color: wireColor(wire.from, wire.to), roughness: 0.45 }),
+      );
+      mesh.castShadow = true;
+      mesh.userData = { kind: "wire", id: wire.id };
+      wireGroup.add(mesh);
+    }
+  }
+
+  return {
+    sync(nextCircuit, nextReport, nextSelected, locked) {
+      circuit = nextCircuit;
+      report = nextReport;
+      selectedPin = nextSelected;
+      hvacLocked = locked;
+      const hvac = parts.get("hvac");
+      if (hvac) hvac.userData.locked = hvacLocked;
+      syncScene();
+    },
+    setPreset(name) {
+      const preset = PRESETS[name] ?? PRESETS.lab;
+      tween = {
+        t: 0,
+        fromPos: camera.position.clone(),
+        toPos: preset.pos.clone(),
+        fromTarget: controls.target.clone(),
+        toTarget: preset.target.clone(),
+      };
+    },
+    dispose() {
+      disposed = true;
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      controls.dispose();
+      renderer.dispose();
+    },
+  };
+}
+
+function wireColor(from: string, to: string): string {
+  const key = `${from}|${to}`;
+  if (key.includes("3v3") || key.includes("vcc") || key.includes("vin")) return "#c0392b";
+  if (key.includes("gnd")) return "#1c1916";
+  if (key.includes("gpio2") || key.includes("led") || key.includes("res")) return "#d97706";
+  if (key.includes("gpio16") || key.includes("gpio17") || key.includes("max.r") || key.includes("max.d")) return "#2563eb";
+  return "#9a3d22";
+}
+
+function buildRoom(scene: THREE.Scene) {
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshStandardMaterial({ color: "#3b3228", roughness: 0.9 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(8, 3.2), new THREE.MeshStandardMaterial({ color: "#4a3d32", roughness: 0.95 }));
+  wall.position.set(0, 1.6, -1.7);
+  scene.add(wall);
+
+  const bench = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.08, 1.6), new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: 0.7 }));
+  bench.position.set(0, 0.76, 0);
+  bench.receiveShadow = true;
+  bench.castShadow = true;
+  scene.add(bench);
+
+  const legMat = new THREE.MeshStandardMaterial({ color: "#5a3a22" });
+  for (const [x, z] of [
+    [-1.4, -0.65],
+    [1.4, -0.65],
+    [-1.4, 0.65],
+    [1.4, 0.65],
+  ]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.76, 0.08), legMat);
+    leg.position.set(x, 0.38, z);
+    scene.add(leg);
+  }
+
+  const mat = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.012, 1.05), new THREE.MeshStandardMaterial({ map: matTexture(), roughness: 0.8 }));
+  mat.position.set(0.05, 0.81, 0.05);
+  mat.receiveShadow = true;
+  scene.add(mat);
+
+  const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.04, 16), new THREE.MeshStandardMaterial({ color: "#2b2b2b" }));
+  lampBase.position.set(-0.95, 0.82, 0.55);
+  scene.add(lampBase);
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.2, 8), new THREE.MeshStandardMaterial({ color: "#444" }));
+  arm.position.set(-0.82, 1.4, 0.55);
+  arm.rotation.z = 0.5;
+  scene.add(arm);
+  const shade = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.16, 16), new THREE.MeshStandardMaterial({ color: "#d9c7a2" }));
+  shade.position.set(-0.7, 2.05, 0.55);
+  shade.rotation.x = Math.PI;
+  scene.add(shade);
+
+  const psu = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.28), new THREE.MeshStandardMaterial({ color: "#2c3338", metalness: 0.3, roughness: 0.4 }));
+  psu.position.set(-1.18, 0.96, -0.22);
+  psu.castShadow = true;
+  scene.add(psu);
+
+  const scope = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.3, 0.26), new THREE.MeshStandardMaterial({ color: "#1d2428", metalness: 0.25, roughness: 0.45 }));
+  scope.position.set(1.18, 0.97, -0.18);
+  scope.castShadow = true;
+  scene.add(scope);
+
+  const ironStand = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.04, 12), new THREE.MeshStandardMaterial({ color: "#333" }));
+  ironStand.position.set(1.15, 0.82, 0.45);
+  scene.add(ironStand);
+  const iron = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.018, 0.28, 10), new THREE.MeshStandardMaterial({ color: "#888", metalness: 0.6 }));
+  iron.position.set(1.15, 0.96, 0.45);
+  iron.rotation.z = 0.9;
+  scene.add(iron);
+
+  const tray = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.04, 0.22), new THREE.MeshStandardMaterial({ color: "#6b4a2b" }));
+  tray.position.set(-1.15, 0.82, 0.42);
+  scene.add(tray);
+
+  const shelf = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.04, 0.22), new THREE.MeshStandardMaterial({ map: woodTexture() }));
+  shelf.position.set(0, 1.85, -1.55);
+  scene.add(shelf);
+}
+
+function makeScreen(scene: THREE.Scene, x: number, y: number, z: number, w: number, h: number) {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: psuTexture("0.00", "0.00", false) }));
+  mesh.position.set(x, y, z + 0.15);
+  mesh.rotation.y = x < 0 ? 0.35 : -0.35;
+  scene.add(mesh);
+  return mesh;
+}
+
+function buildParts(scene: THREE.Scene): Map<string, THREE.Group> {
+  const parts = new Map<string, THREE.Group>();
+
+  const breadboard = new THREE.Group();
+  const bb = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.03, 0.72), ghostMat("#e8e0d2"));
+  bb.userData.ghostable = true;
+  breadboard.add(bb);
+  breadboard.position.set(0.02, 0.83, 0.08);
+  scene.add(breadboard);
+  parts.set("breadboard", breadboard);
+
+  const esp = new THREE.Group();
+  const pcb = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.016, 0.5), ghostMat("#121820"));
+  pcb.userData.ghostable = true;
+  pcb.castShadow = true;
+  esp.add(pcb);
+  const shield = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 0.16), ghostMat("#9aa3ad", 0.6));
+  shield.position.set(0, 0.02, -0.08);
+  shield.userData.ghostable = true;
+  esp.add(shield);
+  const usb = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.02, 0.05), ghostMat("#c0c6cc", 0.7));
+  usb.position.set(0, 0.01, 0.26);
+  usb.userData.ghostable = true;
+  esp.add(usb);
+  addLabel(esp, "ESP32", 0, 0.08, 0);
+  esp.position.set(-0.35, 0.86, 0.04);
+  esp.userData = { kind: "part", id: "esp32", label: "ESP32 DevKit · click to place" };
+  scene.add(esp);
+  parts.set("esp32", esp);
+
+  const resistor = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.1, 16), ghostMat("#d9c39a"));
+  body.rotation.z = Math.PI / 2;
+  body.userData.ghostable = true;
+  resistor.add(body);
+  const bands = ["#c0392b", "#c0392b", "#6b3a1f", "#d4af37"];
+  bands.forEach((color, index) => {
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.01, 16), ghostMat(color));
+    band.rotation.z = Math.PI / 2;
+    band.position.x = -0.03 + index * 0.02;
+    band.userData.ghostable = true;
+    resistor.add(band);
+  });
+  addLabel(resistor, "220Ω", 0, 0.06, 0);
+  resistor.position.set(0.15, 0.88, -0.18);
+  resistor.userData = { kind: "part", id: "resistor", label: "220 Ω resistor · click to place" };
+  scene.add(resistor);
+  parts.set("resistor", resistor);
+
+  const led = new THREE.Group();
+  const ledBody = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.038, 0.042, 0.07, 16),
+    new THREE.MeshStandardMaterial({ color: "#aa2222", transparent: true, opacity: 0.7, emissive: "#5a1a1a", roughness: 0.2 }),
+  );
+  ledBody.userData.ledBody = true;
+  ledBody.userData.ghostable = true;
+  led.add(ledBody);
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(0.038, 16, 12),
+    new THREE.MeshStandardMaterial({ color: "#cc3333", transparent: true, opacity: 0.65, emissive: "#5a1a1a" }),
+  );
+  dome.position.y = 0.03;
+  dome.userData.ledBody = true;
+  dome.userData.ghostable = true;
+  led.add(dome);
+  addLabel(led, "LED", 0, 0.09, 0);
+  led.position.set(0.34, 0.9, -0.16);
+  led.userData = { kind: "part", id: "led", label: "LED · click to place" };
+  scene.add(led);
+  parts.set("led", led);
+
+  const max = new THREE.Group();
+  const maxPcb = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.014, 0.28), ghostMat("#1f6b4a"));
+  maxPcb.userData.ghostable = true;
+  max.add(maxPcb);
+  const term = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.16), ghostMat("#2f8f5b"));
+  term.position.set(0.18, 0.03, 0);
+  term.userData.ghostable = true;
+  max.add(term);
+  addLabel(max, "MAX485", 0, 0.08, 0);
+  max.position.set(0.25, 0.86, 0.28);
+  max.userData = { kind: "part", id: "max485", label: "MAX485 module · click to place" };
+  scene.add(max);
+  parts.set("max485", max);
+
+  const hvac = new THREE.Group();
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.34), ghostMat("#cfc6b8"));
+  box.userData.ghostable = true;
+  hvac.add(box);
+  addLabel(hvac, "XYE", 0, 0.16, 0);
+  hvac.position.set(0.78, 0.93, 0.22);
+  hvac.userData = { kind: "part", id: "hvac", label: "Indoor XYE terminals" };
+  scene.add(hvac);
+  parts.set("hvac", hvac);
+
+  return parts;
+}
+
+function buildPins(scene: THREE.Scene): Map<string, THREE.Mesh> {
+  const meshes = new Map<string, THREE.Mesh>();
+  for (const meta of LAB_PINS) {
+    const mesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.012, 0.012, 0.03, 12),
+      new THREE.MeshStandardMaterial({ color: "#d9c27a", metalness: 0.7, roughness: 0.3 }),
+    );
+    mesh.position.copy(meta.position);
+    mesh.userData = { kind: "pin", id: meta.id, label: `${meta.label} · ${meta.part}` };
+    scene.add(mesh);
+    meshes.set(meta.id, mesh);
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture(meta.label), depthTest: false }));
+    sprite.scale.set(0.1, 0.038, 1);
+    const outward = meta.position.x < 0 ? -0.07 : 0.07;
+    sprite.position.copy(meta.position).add(new THREE.Vector3(outward, 0.055, 0));
+    sprite.userData.pinId = meta.id;
+    sprite.visible = false;
+    scene.add(sprite);
+  }
+  return meshes;
+}
+
+function ghostMat(color: string, metalness = 0.1) {
+  return new THREE.MeshStandardMaterial({ color, metalness, roughness: 0.45, transparent: true, opacity: 0.28 });
+}
+
+function addLabel(group: THREE.Group, text: string, x: number, y: number, z: number) {
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture(text), depthTest: false }));
+  sprite.scale.set(0.16, 0.06, 1);
+  sprite.position.set(x, y, z);
+  group.add(sprite);
+}
+
+function makeParticles() {
+  const count = 36;
+  const positions = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 1) {
+    positions[i * 3] = (Math.random() - 0.5) * 0.2;
+    positions[i * 3 + 1] = 0.9;
+    positions[i * 3 + 2] = (Math.random() - 0.5) * 0.2;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  const points = new THREE.Points(
+    geometry,
+    new THREE.PointsMaterial({ color: "#d8d0c8", size: 0.045, transparent: true, opacity: 0.85 }),
+  );
+  points.visible = false;
+  return { points };
+}

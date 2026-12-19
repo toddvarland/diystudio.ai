@@ -10,6 +10,8 @@ import {
   HOLE_PITCH,
   holeX,
   holeZ,
+  isDualBoard,
+  secondBoardOffset,
 } from "./grid";
 import {
   cloneLayout,
@@ -17,6 +19,7 @@ import {
   ESP32_HEADER,
   PIN_OFFSETS,
   applyEspGeometry,
+  espHeaderZ,
   nextSeatedRotation,
   snapPoseToHoles,
   worldFromLocal,
@@ -56,6 +59,7 @@ export interface LabHandle {
   nudgeSelected: (dx: number, dz: number) => void;
   resetLayout: () => void;
   applyComponents: (components: Record<string, BenchComponent>) => void;
+  setDualBoard: (on: boolean, rowSpan?: number) => void;
   dispose: () => void;
 }
 
@@ -456,6 +460,10 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
 
   function syncScene() {
     for (const [id, group] of parts) {
+      if (id === "breadboard2") {
+        group.visible = isDualBoard();
+        continue;
+      }
       const placed = id === "hvac" || id === "breadboard" || circuit.placed.includes(id);
       group.visible = true;
       group.traverse((child) => {
@@ -540,8 +548,11 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
     },
     applyComponents(components) {
       const esp = components.esp32;
-      applyEspGeometry(esp?.specs?.pinCount ?? 15, esp?.specs?.rowSpan ?? 9);
+      const span = esp?.specs?.rowSpan ?? 9;
+      applyEspGeometry(esp?.specs?.pinCount ?? 15, span, isDualBoard() || span >= 10);
+      syncDualBoard(parts);
       refreshEspHeaders(parts.get("esp32"));
+      if (layout.esp32) layout.esp32 = { ...layout.esp32, x: DEFAULT_LAYOUT.esp32.x, z: DEFAULT_LAYOUT.esp32.z };
       setPartLabel(parts.get("esp32"), esp?.name || "ESP32");
       setPartLabel(parts.get("max485"), components.max485?.name || "MAX485");
       setPartLabel(parts.get("resistor"), components.resistor?.name || "220Ω");
@@ -553,6 +564,13 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
       for (const partId of ["esp32", "max485", "resistor", "led"]) {
         if (layout[partId]) layout[partId] = snapPoseToHoles(partId, layout[partId]);
       }
+      applyLayout();
+    },
+    setDualBoard(on, rowSpan = 9) {
+      applyEspGeometry(ESP32_HEADER.pins, rowSpan, on);
+      syncDualBoard(parts);
+      refreshEspHeaders(parts.get("esp32"));
+      if (layout.esp32) layout.esp32 = snapPoseToHoles("esp32", { ...layout.esp32, x: DEFAULT_LAYOUT.esp32.x, z: DEFAULT_LAYOUT.esp32.z });
       applyLayout();
     },
     setPreset(name) {
@@ -612,8 +630,8 @@ function buildRoom(scene: THREE.Scene) {
     scene.add(leg);
   }
 
-  const mat = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.012, 1.2), new THREE.MeshStandardMaterial({ map: matTexture(), roughness: 0.8 }));
-  mat.position.set(0.02, 0.81, 0.04);
+  const mat = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.012, 1.85), new THREE.MeshStandardMaterial({ map: matTexture(), roughness: 0.8 }));
+  mat.position.set(0.02, 0.81, 0.28);
   mat.receiveShadow = true;
   scene.add(mat);
 
@@ -655,24 +673,15 @@ function makeScreen(scene: THREE.Scene, x: number, y: number, z: number, w: numb
 function buildParts(scene: THREE.Scene): Map<string, THREE.Group> {
   const parts = new Map<string, THREE.Group>();
 
-  const breadboard = new THREE.Group();
-  const bb = new THREE.Mesh(
-    new THREE.BoxGeometry(BOARD_WIDTH, 0.038, BOARD_DEPTH),
-    new THREE.MeshStandardMaterial({ color: "#f3eee3", roughness: 0.72 }),
-  );
-  breadboard.add(bb);
-  const face = new THREE.Mesh(
-    new THREE.PlaneGeometry(BOARD_FACE_WIDTH, BOARD_FACE_DEPTH),
-    new THREE.MeshStandardMaterial({ map: breadboardTexture(), roughness: 0.68 }),
-  );
-  face.rotation.x = -Math.PI / 2;
-  face.position.y = 0.0205;
-  face.userData = { kind: "breadboard" };
-  breadboard.userData = { kind: "breadboard" };
-  breadboard.add(face);
+  const breadboard = makeBreadboard();
   breadboard.position.set(0, 0.835, 0);
   scene.add(breadboard);
   parts.set("breadboard", breadboard);
+  const breadboard2 = makeBreadboard();
+  breadboard2.position.set(0, 0.835, 0);
+  breadboard2.visible = false;
+  scene.add(breadboard2);
+  parts.set("breadboard2", breadboard2);
 
   const esp = new THREE.Group();
   const espLen = (ESP32_HEADER.pins + 1) * HOLE_PITCH;
@@ -821,6 +830,32 @@ function buildPins(scene: THREE.Scene): Map<string, THREE.Mesh> {
   return meshes;
 }
 
+function makeBreadboard(): THREE.Group {
+  const breadboard = new THREE.Group();
+  const bb = new THREE.Mesh(
+    new THREE.BoxGeometry(BOARD_WIDTH, 0.038, BOARD_DEPTH),
+    new THREE.MeshStandardMaterial({ color: "#f3eee3", roughness: 0.72 }),
+  );
+  breadboard.add(bb);
+  const face = new THREE.Mesh(
+    new THREE.PlaneGeometry(BOARD_FACE_WIDTH, BOARD_FACE_DEPTH),
+    new THREE.MeshStandardMaterial({ map: breadboardTexture(), roughness: 0.68 }),
+  );
+  face.rotation.x = -Math.PI / 2;
+  face.position.y = 0.0205;
+  face.userData = { kind: "breadboard" };
+  breadboard.userData = { kind: "breadboard" };
+  breadboard.add(face);
+  return breadboard;
+}
+
+function syncDualBoard(parts: Map<string, THREE.Group>) {
+  const second = parts.get("breadboard2");
+  if (!second) return;
+  second.visible = isDualBoard();
+  second.position.z = secondBoardOffset();
+}
+
 function refreshEspHeaders(group: THREE.Group | undefined) {
   if (!group) return;
   for (const child of [...group.children]) {
@@ -828,16 +863,17 @@ function refreshEspHeaders(group: THREE.Group | undefined) {
   }
   const pcb = group.children.find((child) => child instanceof THREE.Mesh && !child.userData.header) as THREE.Mesh | undefined;
   const length = (ESP32_HEADER.pins + 1) * HOLE_PITCH;
-  const width = Math.abs(holeZ(ESP32_HEADER.frontRow) - holeZ(ESP32_HEADER.backRow)) + HOLE_PITCH * 1.4;
+  const headerWorld = espHeaderZ();
+  const width = Math.abs(headerWorld.front - headerWorld.back) + HOLE_PITCH * 1.4;
   if (pcb) {
     pcb.geometry.dispose();
     pcb.geometry = new THREE.BoxGeometry(length, 0.016, width);
   }
   const firstLocalX = holeX(ESP32_HEADER.firstCol) - DEFAULT_LAYOUT.esp32.x;
-  for (const z of [holeZ(ESP32_HEADER.backRow), holeZ(ESP32_HEADER.frontRow)]) {
+  for (const worldZ of [headerWorld.back, headerWorld.front]) {
     for (let i = 0; i < ESP32_HEADER.pins; i += 1) {
       const header = new THREE.Mesh(new THREE.BoxGeometry(HOLE_PITCH * 0.28, 0.034, HOLE_PITCH * 0.28), ghostMat("#c9b56a", 0.75));
-      header.position.set(firstLocalX + i * HOLE_PITCH, -0.02, z);
+      header.position.set(firstLocalX + i * HOLE_PITCH, -0.02, worldZ - DEFAULT_LAYOUT.esp32.z);
       header.userData.ghostable = true;
       header.userData.header = true;
       group.add(header);

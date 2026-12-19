@@ -1,4 +1,4 @@
-import { BOARD_COLS, HOLE_PITCH, allHoles, holePosition, holeX, holeZ, snapToHole, type HoleRow } from "./grid";
+import { BOARD_COLS, HOLE_PITCH, allHoles, holePosition, holeX, holeZ, isDualBoard, setDualBoard, snapToHole, type HoleRow } from "./grid";
 
 export interface PartPose {
   x: number;
@@ -18,6 +18,7 @@ export const ESP32_HEADER = {
   pins: ESP_PINS,
   backRow: "b" as HoleRow,
   frontRow: "i" as HoleRow,
+  frontBoard: 0,
 };
 
 function rowsForSpan(span: number): { back: HoleRow; front: HoleRow } {
@@ -26,21 +27,36 @@ function rowsForSpan(span: number): { back: HoleRow; front: HoleRow } {
   return { back: "b", front: "i" };
 }
 
-function espPin(index: number, row: HoleRow): { x: number; z: number } {
-  const hole = holePosition(ESP32_HEADER.firstCol + index, row);
-  return { x: hole.x - holeX(ESP32_HEADER.firstCol + (ESP32_HEADER.pins - 1) / 2), z: hole.z };
+function espPin(index: number, row: HoleRow, board = 0): { x: number; z: number } {
+  const hole = holePosition(ESP32_HEADER.firstCol + index, row, board);
+  return {
+    x: hole.x - DEFAULT_LAYOUT.esp32.x,
+    z: hole.z - DEFAULT_LAYOUT.esp32.z,
+  };
+}
+
+export function espHeaderZ(): { back: number; front: number } {
+  if (isDualBoard() && ESP32_HEADER.frontBoard === 1) {
+    return { back: holeZ(ESP32_HEADER.backRow, 0), front: holeZ(ESP32_HEADER.frontRow, 1) };
+  }
+  return { back: holeZ(ESP32_HEADER.backRow), front: holeZ(ESP32_HEADER.frontRow) };
 }
 
 /** Keep ESP32 header pins on the shared hole grid when a replacement changes pin count or row span. */
-export function applyEspGeometry(pinCount = 15, rowSpan = 9) {
-  const rounded = Math.max(11, Math.min(19, Math.round(pinCount)));
-  const pins = rounded % 2 === 0 ? rounded + 1 : rounded;
-  const rows = rowsForSpan(rowSpan);
+export function applyEspGeometry(pinCount = 15, rowSpan = 9, dual = isDualBoard()) {
+  const pins = Math.max(8, Math.min(22, Math.round(pinCount)));
+  const wideBridge = dual && rowSpan >= 10;
+  setDualBoard(dual, rowSpan);
+  const rows = wideBridge ? { back: "j" as HoleRow, front: "a" as HoleRow } : rowsForSpan(rowSpan);
   ESP32_HEADER.pins = pins;
   ESP32_HEADER.backRow = rows.back;
   ESP32_HEADER.frontRow = rows.front;
+  ESP32_HEADER.frontBoard = wideBridge ? 1 : 0;
   ESP32_HEADER.firstCol = 18;
+  const backZ = holeZ(rows.back, 0);
+  const frontZ = holeZ(rows.front, wideBridge ? 1 : 0);
   DEFAULT_LAYOUT.esp32.x = holeX(ESP32_HEADER.firstCol + (pins - 1) / 2);
+  DEFAULT_LAYOUT.esp32.z = wideBridge ? (backZ + frontZ) / 2 : 0;
   const backPins: Array<[string, number]> = [
     ["esp32.3v3", 1],
     ["esp32.gnd", 3],
@@ -54,8 +70,10 @@ export function applyEspGeometry(pinCount = 15, rowSpan = 9) {
     ["esp32.gpio18", 8],
     ["esp32.gpio21", Math.min(10, pins - 1)],
   ];
-  for (const [id, index] of backPins) Object.assign(PIN_OFFSETS[id], espPin(Math.min(index, pins - 1), rows.back));
-  for (const [id, index] of frontPins) Object.assign(PIN_OFFSETS[id], espPin(Math.min(index, pins - 1), rows.front));
+  for (const [id, index] of backPins) Object.assign(PIN_OFFSETS[id], espPin(Math.min(index, pins - 1), rows.back, 0));
+  for (const [id, index] of frontPins) {
+    Object.assign(PIN_OFFSETS[id], espPin(Math.min(index, pins - 1), rows.front, wideBridge ? 1 : 0));
+  }
 }
 
 export const DEFAULT_LAYOUT: Layout = {
@@ -114,7 +132,7 @@ export function clampToBreadboard(x: number, z: number): { x: number; z: number 
   const minX = holeX(1);
   const maxX = holeX(BOARD_COLS);
   const minZ = holeZ("top+");
-  const maxZ = holeZ("bot+");
+  const maxZ = isDualBoard() ? holeZ("bot+", 1) : holeZ("bot+");
   return {
     x: Math.min(maxX, Math.max(minX, snap(x))),
     z: Math.min(maxZ, Math.max(minZ, z)),

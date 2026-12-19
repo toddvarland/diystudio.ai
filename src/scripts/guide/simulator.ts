@@ -139,6 +139,8 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   let wiringMode = false;
   let repositionMode = false;
   let replaceMode = false;
+  let dualBoard = false;
+  let dualManual = false;
   let components: Record<string, BenchComponent> = {};
   let photoPayload: { dataUrl: string; filename: string; hints: Record<string, number> } | null = null;
   let photoLoadPromise: Promise<void> | null = null;
@@ -156,6 +158,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
         <button type="button" class="guide-btn" data-wire-mode>Add Wiring</button>
         <button type="button" class="guide-btn" data-reposition>Reposition Component</button>
         <button type="button" class="guide-btn" data-replace>Replace Component</button>
+        <button type="button" class="guide-btn" data-dual-board>Dual Board</button>
         <button type="button" class="guide-btn sim-clear" data-reset>Clear Wires</button>
         <button type="button" class="guide-btn ghost" data-preset="lab">Full Lab</button>
         <button type="button" class="guide-btn ghost" data-preset="overhead">Overhead</button>
@@ -293,6 +296,13 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   wireBtn.addEventListener("click", () => setWiringMode(!wiringMode));
   repositionBtn.addEventListener("click", () => setRepositionMode(!repositionMode));
   replaceBtn.addEventListener("click", () => setReplaceMode(!replaceMode));
+  root.querySelector("[data-dual-board]")?.addEventListener("click", () => {
+    dualManual = true;
+    dualBoard = !dualBoard;
+    lab?.setDualBoard(dualBoard, components.esp32?.specs?.rowSpan ?? 9);
+    (root.querySelector("[data-dual-board]") as HTMLButtonElement).textContent = dualBoard ? "Single Board" : "Dual Board";
+    shell.dataset.dualBoard = dualBoard ? "true" : "false";
+  });
   wireReplacePanel();
   root.querySelector("[data-rotate]")?.addEventListener("click", () => {
     lab?.rotateSelected();
@@ -579,7 +589,11 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     replacePanel.querySelector("[data-restore]")?.addEventListener("click", () => {
       const slot = selectedSlot();
       delete components[slot];
+      if (slot === "esp32" && !dualManual) dualBoard = false;
+      lab?.setDualBoard(dualBoard, components.esp32?.specs?.rowSpan ?? 9);
       lab?.applyComponents(components);
+      (root.querySelector("[data-dual-board]") as HTMLButtonElement).textContent = dualBoard ? "Single Board" : "Dual Board";
+      shell.dataset.dualBoard = dualBoard ? "true" : "false";
       renderReplaceSlots();
       emitReplace(slot, null);
     });
@@ -715,7 +729,11 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     };
     components[slot] = { name, specs, source: identified.source, confidence: identified.confidence };
     if (!circuit.placed.includes(slot)) circuit.placed = [...circuit.placed, slot];
+    if (slot === "esp32" && (specs.rowSpan ?? 9) >= 10) dualBoard = true;
+    lab?.setDualBoard(dualBoard, specs.rowSpan ?? components.esp32?.specs?.rowSpan ?? 9);
     lab?.applyComponents(components);
+    (root.querySelector("[data-dual-board]") as HTMLButtonElement).textContent = dualBoard ? "Single Board" : "Dual Board";
+    shell.dataset.dualBoard = dualBoard ? "true" : "false";
     renderReplaceSlots();
     emitReplace(slot, components[slot]);
   }

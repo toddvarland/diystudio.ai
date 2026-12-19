@@ -33,12 +33,29 @@ export function holeX(col: number): number {
   return (col - (BOARD_COLS + 1) / 2) * HOLE_PITCH;
 }
 
-export function holeZ(row: HoleRow): number {
-  return ROW_Z[row];
+let dualBoard = false;
+let secondBoardZ = 0;
+
+export function isDualBoard(): boolean {
+  return dualBoard;
 }
 
-export function holePosition(col: number, row: HoleRow): { x: number; z: number } {
-  return { x: holeX(col), z: holeZ(row) };
+export function secondBoardOffset(): number {
+  return secondBoardZ;
+}
+
+/** Place a second 63-column board along +Z. Wide ESP32s use a gap that keeps both headers on real holes. */
+export function setDualBoard(on: boolean, rowSpan = 9) {
+  dualBoard = on;
+  secondBoardZ = on ? (rowSpan >= 10 ? rowSpan + 11 : 20) * HOLE_PITCH : 0;
+}
+
+export function holeZ(row: HoleRow, board = 0): number {
+  return ROW_Z[row] + (board === 1 ? secondBoardZ : 0);
+}
+
+export function holePosition(col: number, row: HoleRow, board = 0): { x: number; z: number } {
+  return { x: holeX(col), z: holeZ(row, board) };
 }
 
 export function snapToHole(value: number): number {
@@ -49,21 +66,29 @@ export function nearestHole(x: number, z: number): { x: number; z: number; col: 
   const col = Math.min(BOARD_COLS, Math.max(1, Math.round(x / HOLE_PITCH + (BOARD_COLS + 1) / 2)));
   let row: HoleRow = "e";
   let best = Number.POSITIVE_INFINITY;
-  for (const candidate of Object.keys(ROW_Z) as HoleRow[]) {
-    const dz = Math.abs(holeZ(candidate) - z);
-    if (dz < best) {
-      best = dz;
-      row = candidate;
+  let board = 0;
+  const boards = dualBoard ? [0, 1] : [0];
+  for (const candidateBoard of boards) {
+    for (const candidate of Object.keys(ROW_Z) as HoleRow[]) {
+      const dz = Math.abs(holeZ(candidate, candidateBoard) - z);
+      if (dz < best) {
+        best = dz;
+        row = candidate;
+        board = candidateBoard;
+      }
     }
   }
-  return { ...holePosition(col, row), col, row };
+  return { ...holePosition(col, row, board), col, row };
 }
 
 export function allHoles(): Array<{ col: number; row: HoleRow; x: number; z: number }> {
   const holes: Array<{ col: number; row: HoleRow; x: number; z: number }> = [];
-  for (let col = 1; col <= BOARD_COLS; col += 1) {
-    for (const row of Object.keys(ROW_Z) as HoleRow[]) {
-      holes.push({ col, row, ...holePosition(col, row) });
+  const boards = dualBoard ? [0, 1] : [0];
+  for (const board of boards) {
+    for (let col = 1; col <= BOARD_COLS; col += 1) {
+      for (const row of Object.keys(ROW_Z) as HoleRow[]) {
+        holes.push({ col, row, ...holePosition(col, row, board) });
+      }
     }
   }
   return holes;

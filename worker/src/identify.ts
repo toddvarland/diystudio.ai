@@ -48,8 +48,13 @@ export function compatibilityWarnings(slot: BenchSlot, specs: ComponentSpecs): s
   if (slot === "max485" && /max485|5\s*v/.test(`${specs.logicVoltage ?? ""}`.toLowerCase()) && !voltage.includes("3.3")) {
     warnings.push("A classic MAX485 is a 5 V transceiver. Prefer a 3.3 V part such as MAX3485 on this bench.");
   }
-  if (slot === "esp32" && ((specs.pinCount ?? 15) > 15 || (specs.rowSpan ?? 9) > 9)) {
-    warnings.push("This ESP32 is wider or longer than the default DevKit, so it covers more breadboard holes and leaves fewer free tie points on each side.");
+  if (slot === "esp32" && (specs.pinCount ?? 15) > 26) {
+    warnings.push("This ESP32 is longer than a 63-column breadboard can seat with room at both ends.");
+  }
+  if (slot === "esp32" && (specs.rowSpan ?? 9) >= 10) {
+    warnings.push(
+      `This ESP32 is wide (${specs.rowSpan} pitches across). Applying it will automatically clip a second breadboard alongside the first (dual-breadboard bridge) so every pin keeps open tie points on both sides.`,
+    );
   }
   if (slot === "resistor" && specs.resistanceOhms && specs.resistanceOhms !== 220) {
     const current = ((3.3 - 2) / specs.resistanceOhms) * 1000;

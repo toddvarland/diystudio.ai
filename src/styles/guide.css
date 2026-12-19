@@ -224,6 +224,18 @@
   margin-bottom: 0.45rem;
 }
 
+.sim-clear {
+  background: var(--copper);
+  border-color: var(--copper);
+  color: var(--on-copper);
+}
+
+.sim-clear:hover {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+
 .sim-pill {
   margin-left: auto;
   max-width: 18rem;

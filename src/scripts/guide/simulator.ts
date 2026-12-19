@@ -145,6 +145,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       <div class="sim-menu" role="toolbar" aria-label="Lab controls">
         <button type="button" class="guide-btn" data-expand>Expand Lab</button>
         <button type="button" class="guide-btn" data-wire-mode>Add Wiring</button>
+        <button type="button" class="guide-btn sim-clear" data-reset>Clear Wires</button>
         <button type="button" class="guide-btn ghost" data-preset="lab">Full Lab</button>
         <button type="button" class="guide-btn ghost" data-preset="overhead">Overhead</button>
         <button type="button" class="guide-btn ghost" data-preset="esp32">ESP32</button>
@@ -152,7 +153,6 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
         <button type="button" class="guide-btn ghost" data-preset="meter">Meter</button>
         <button type="button" class="guide-btn ghost" data-usb>Plug in USB</button>
         <button type="button" class="guide-btn ghost" data-live-menu>Mark AC live</button>
-        <button type="button" class="guide-btn ghost" data-reset>Clear wires</button>
         <button type="button" class="guide-btn ghost" data-mute>Sound on</button>
         <button type="button" class="guide-btn ghost" data-coach-drawer>Step / Coach</button>
         <span class="sim-pill" data-pill>Bench idle</span>
@@ -212,6 +212,12 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     button.addEventListener("click", () => addPreset(preset));
     wireActions.append(button);
   }
+  const paletteClear = document.createElement("button");
+  paletteClear.type = "button";
+  paletteClear.className = "guide-btn sim-clear";
+  paletteClear.dataset.reset = "palette";
+  paletteClear.textContent = "Clear Wires";
+  wireActions.append(paletteClear);
 
   usbBtn.addEventListener("click", () => {
     circuit.usbPowered = !circuit.usbPowered;
@@ -224,10 +230,8 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   };
   liveBtn.addEventListener("click", toggleLive);
   liveMenuBtn.addEventListener("click", toggleLive);
-  root.querySelector("[data-reset]")?.addEventListener("click", () => {
-    circuit.wires = [];
-    selectedPin = null;
-    emit("clear-wires");
+  root.querySelectorAll("[data-reset]").forEach((button) => {
+    button.addEventListener("click", clearWires);
   });
   root.querySelector("[data-mute]")?.addEventListener("click", (event) => {
     const muted = audio.toggle();
@@ -356,6 +360,12 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     }
     audio.snap();
     emit("add-wire");
+  }
+
+  function clearWires() {
+    circuit.wires = [];
+    selectedPin = null;
+    emit("clear-wires");
   }
 
   function emit(eventType: string) {

@@ -153,6 +153,22 @@ assert(photoIdentify.status === 200, "photo identify failed");
 assert(photoIdentify.data.source === "Local Heuristics", "zero-key photo must not claim a vision call");
 assert(String(photoIdentify.data.message).includes("No vision API key"), "photo mode must say no vision key is set");
 assert(photoIdentify.data.specs.ledColor === "green", "photo heuristics missed green LED");
+assert(photoIdentify.data.source !== "OpenAI Vision", "zero-key photo must not be labeled OpenAI Vision");
+
+const amazon = await req("/api/guide/identify-component", {
+  method: "POST",
+  body: JSON.stringify({
+    slot: "esp32",
+    mode: "url",
+    url: "https://www.amazon.com/dp/B082Y19KV9",
+  }),
+});
+assert(amazon.status === 200, "amazon identify failed");
+assert(amazon.data.source !== "OpenAI Vision", "URL identify must not be labeled OpenAI Vision");
+assert(amazon.data.slot === "max485", `HiLetgo RS485 module must identify as max485, got ${amazon.data.slot} ${amazon.data.name}`);
+assert(amazon.data.slotMismatch === true, "RS485 module must flag the ESP32 slot mismatch");
+assert(/rs-?485|max485|hiletgo/i.test(String(amazon.data.name)), "RS485 identify should name the transceiver");
+assert(amazon.data.confidence !== "low" || amazon.data.name !== "Unidentified part", "Amazon lookup should identify the RS-485 module");
 
 const replaced = await req(`/api/session/${sessionId}/event`, {
   method: "POST",

@@ -564,10 +564,11 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       button.className = "guide-btn ghost";
       button.dataset.slot = part.id;
       button.textContent = components[part.id]?.name || part.label;
-      button.addEventListener("click", () => {
+        button.addEventListener("click", () => {
         wrap.querySelectorAll("[data-slot]").forEach((item) => item.classList.remove("is-active"));
         button.classList.add("is-active");
         (replacePanel.querySelector("[data-restore]") as HTMLElement).hidden = !components[part.id];
+        clearIdentifyResult();
       });
       wrap.append(button);
     }
@@ -582,6 +583,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
         const tab = (button as HTMLElement).dataset.replaceTab;
         (replacePanel.querySelector("[data-replace-url]") as HTMLElement).hidden = tab !== "url";
         (replacePanel.querySelector("[data-replace-photo]") as HTMLElement).hidden = tab !== "photo";
+        clearIdentifyResult();
       });
     });
     replacePanel.querySelector("[data-identify-url]")?.addEventListener("click", () => {
@@ -656,6 +658,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
           return;
         }
       }
+      clearIdentifyResult();
       status.textContent = "Identifying…";
       const slot = selectedSlot();
       const payload =
@@ -691,6 +694,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     box.innerHTML = `
       <p><strong data-id-name>${escapeHtml(String(result.name ?? ""))}</strong> · ${escapeHtml(String(result.category ?? ""))}</p>
       <p>Confidence: ${escapeHtml(String(result.confidence ?? ""))} · Source: ${escapeHtml(String(result.source ?? ""))}</p>
+      ${result.slotMismatch ? `<p class="sim-replace-warn" data-slot-mismatch>${escapeHtml(String(result.mismatchMessage ?? "This part belongs in a different slot."))}</p><button type="button" class="guide-btn" data-switch-slot>Apply to ${escapeHtml(String(result.category ?? "matching slot"))}</button>` : ""}
       <label>Part name <input data-edit-name value="${escapeAttr(String(result.name ?? ""))}" /></label>
       <label>Logic voltage <input data-edit-voltage value="${escapeAttr(String(specs.logicVoltage ?? ""))}" /></label>
       <label>${result.slot === "esp32" || result.slot === "max485" ? "Pins / side" : "Pin count"} <input data-edit-pins value="${escapeAttr(String(specs.pinCount ?? ""))}" /></label>
@@ -705,6 +709,12 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       <button type="button" class="guide-btn ghost" data-cancel-replace>Cancel</button>
     `;
     box.querySelector("[data-apply-replace]")?.addEventListener("click", applyReplacement);
+    box.querySelector("[data-switch-slot]")?.addEventListener("click", () => {
+      const slot = String(result.slot ?? "");
+      replacePanel.querySelectorAll("[data-slot]").forEach((item) => item.classList.toggle("is-active", (item as HTMLElement).dataset.slot === slot));
+      identified = result;
+      renderIdentifyResult({ ...result, slotMismatch: false });
+    });
     box.querySelector("[data-cancel-replace]")?.addEventListener("click", () => {
       box.hidden = true;
       identified = null;
@@ -718,10 +728,17 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     });
   }
 
+  function clearIdentifyResult() {
+    identified = null;
+    const box = replacePanel.querySelector("[data-replace-result]") as HTMLElement;
+    box.hidden = true;
+    box.innerHTML = "";
+  }
+
   function applyReplacement() {
     if (!identified) return;
     const box = replacePanel.querySelector("[data-replace-result]") as HTMLElement;
-    const slot = selectedSlot();
+    const slot = String(identified.slot ?? selectedSlot());
     const name = (box.querySelector("[data-edit-name]") as HTMLInputElement).value.trim() || String(identified.name ?? slot);
     const specs = {
       logicVoltage: (box.querySelector("[data-edit-voltage]") as HTMLInputElement).value.trim() || undefined,

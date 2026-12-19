@@ -2,7 +2,15 @@ import { coachMode } from "./coach";
 import type { Env } from "./types";
 
 export type BenchSlot = "esp32" | "max485" | "resistor" | "led";
-export type IdentifySource = "OpenAI Vision" | "Anthropic Vision" | "Ollama" | "URL Metadata" | "Local Heuristics";
+export type IdentifySource =
+  | "OpenAI Vision"
+  | "OpenAI Web Lookup"
+  | "OpenAI URL Analysis"
+  | "Anthropic Vision"
+  | "Anthropic URL Analysis"
+  | "Ollama"
+  | "URL Metadata"
+  | "Local Heuristics";
 
 export interface ComponentSpecs {
   logicVoltage?: string;
@@ -15,6 +23,9 @@ export interface ComponentSpecs {
 
 export interface IdentifyResult {
   slot: BenchSlot;
+  selectedSlot: BenchSlot;
+  slotMismatch: boolean;
+  mismatchMessage: string;
   name: string;
   category: string;
   confidence: "high" | "medium" | "low";
@@ -79,18 +90,30 @@ export async function identifyComponent(env: Env, body: Record<string, unknown>)
   if (mode === "url") {
     const rawUrl = typeof body.url === "string" ? body.url.trim() : "";
     const page = await readProductPage(rawUrl);
-    const text = [rawUrl, page.title, page.description, page.text, note].filter(Boolean).join("\n");
-    if (visionAvailable) {
-      const modeled = await askModel(env, slot, text, null);
-      if (modeled) return finish(slot, modeled, sourceFor(env, false), visionAvailable, page.note);
+    const usable = page.fetched && !pageLooksUnusable(page.title, page.description, page.text);
+    const evidence = [rawUrl, usable ? page.title : "", usable ? page.description : "", note].filter(Boolean).join("\n");
+    if (!usable && env.OPENAI_API_KEY) {
+      const lookedUp = await webLookup(env, rawUrl, note);
+      if (lookedUp) return finish(slot, lookedUp.slot, lookedUp, "OpenAI Web Lookup", true, "Identified by looking up the product URL after the retailer blocked a direct page read.");
     }
-    const parsed = parseElectronics(slot, text);
+    if (!usable && !note.trim()) {
+      return unidentified(slot, page.note || "The retailer blocked automated lookup, or the page had no product details. Paste the product title in the Note field, or attach a photo or screenshot.");
+    }
+    if (visionAvailable && usable) {
+      const modeled = await askModel(env, evidence, null);
+      if (modeled) return finish(slot, modeled.slot, modeled, urlSource(env), true, "Identified from the product page text.");
+    }
+    const parsed = classifyProduct(evidence);
+    if (!parsed) {
+      return unidentified(slot, "The product page could not be read, and the URL plus note do not name a bench part. Paste the product title in the Note field, or attach a photo.");
+    }
     return finish(
       slot,
+      parsed.slot,
       parsed,
-      page.fetched ? "URL Metadata" : "Local Heuristics",
+      usable ? "URL Metadata" : "Local Heuristics",
       visionAvailable,
-      page.note || (page.fetched ? "Identified from the product URL and page metadata." : "The product page could not be fetched, so this guess uses the URL and your note."),
+      usable ? "Identified from the product URL and page metadata." : "The product page could not be fetched, so this guess uses your note.",
     );
   }
 
@@ -101,13 +124,17 @@ export async function identifyComponent(env: Env, body: Record<string, unknown>)
   const hints = body.imageHints && typeof body.imageHints === "object" ? (body.imageHints as Record<string, unknown>) : {};
 
   if (visionAvailable) {
-    const modeled = await askModel(env, slot, `${filename}\n${note}`, imageDataUrl);
-    if (modeled) return finish(slot, modeled, sourceFor(env, true), true, "Identified from the attached photo.");
+    const modeled = await askModel(env, `${filename}\n${note}`, imageDataUrl);
+    if (modeled) return finish(slot, modeled.slot, modeled, photoSource(env), true, "Identified from the attached photo.");
   }
 
-  const parsed = parseElectronics(slot, `${filename} ${note} ${hintText(hints)}`);
+  const parsed = classifyProduct(`${filename} ${note} ${hintText(hints)}`) ?? {
+    slot,
+    ...parseElectronics(slot, `${filename} ${note} ${hintText(hints)}`),
+  };
   const result = finish(
     slot,
+    parsed.slot,
     parsed,
     "Local Heuristics",
     false,
@@ -119,32 +146,90 @@ export async function identifyComponent(env: Env, body: Record<string, unknown>)
 }
 
 function finish(
-  slot: BenchSlot,
+  selectedSlot: BenchSlot,
+  identifiedSlot: BenchSlot,
   parsed: { name: string; confidence: "high" | "medium" | "low"; specs: ComponentSpecs },
   source: IdentifySource,
   visionAvailable: boolean,
   message: string,
 ): IdentifyResult {
-  const specs = normalizeSpecs(slot, parsed.specs);
+  const specs = normalizeSpecs(identifiedSlot, parsed.specs);
+  const slotMismatch = identifiedSlot !== selectedSlot;
   return {
-    slot,
+    slot: identifiedSlot,
+    selectedSlot,
+    slotMismatch,
+    mismatchMessage: slotMismatch
+      ? `Looks like ${SLOT_LABEL[identifiedSlot]}, not ${SLOT_LABEL[selectedSlot]}. Apply it to the ${SLOT_LABEL[identifiedSlot]} slot.`
+      : "",
     name: parsed.name,
-    category: SLOT_LABEL[slot],
+    category: SLOT_LABEL[identifiedSlot],
     confidence: parsed.confidence,
     source,
     specs,
-    warnings: compatibilityWarnings(slot, specs),
+    warnings: compatibilityWarnings(identifiedSlot, specs),
     message,
     presets: [],
     visionAvailable,
   };
 }
 
-function sourceFor(env: Env, photo: boolean): IdentifySource {
+function unidentified(selectedSlot: BenchSlot, message: string): IdentifyResult {
+  return {
+    slot: selectedSlot,
+    selectedSlot,
+    slotMismatch: false,
+    mismatchMessage: "",
+    name: "Unidentified part",
+    category: "Unknown",
+    confidence: "low",
+    source: "Local Heuristics",
+    specs: {},
+    warnings: [],
+    message,
+    presets: [],
+    visionAvailable: false,
+  };
+}
+
+function photoSource(env: Env): IdentifySource {
   const mode = coachMode(env);
-  if (mode === "openai") return photo ? "OpenAI Vision" : "OpenAI Vision";
-  if (mode === "anthropic") return photo ? "Anthropic Vision" : "Anthropic Vision";
+  if (mode === "openai") return "OpenAI Vision";
+  if (mode === "anthropic") return "Anthropic Vision";
   return "Ollama";
+}
+
+function urlSource(env: Env): IdentifySource {
+  const mode = coachMode(env);
+  if (mode === "openai") return "OpenAI URL Analysis";
+  if (mode === "anthropic") return "Anthropic URL Analysis";
+  return "Ollama";
+}
+
+export function pageLooksUnusable(title: string, description: string, text: string): boolean {
+  const blob = `${title}\n${description}\n${text}`.toLowerCase();
+  if (/type the characters you see|api-services-support@amazon\.com|enter the characters you see|robot check|captcha/.test(blob)) return true;
+  const cleanTitle = title.replace(/\s+/g, " ").trim().toLowerCase();
+  if (!cleanTitle || cleanTitle === "amazon.com" || cleanTitle === "amazon" || cleanTitle === "robot check") return true;
+  const useful = `${title} ${description}`.replace(/\s+/g, " ").trim();
+  return useful.length < 12;
+}
+
+export function classifyProduct(text: string): { slot: BenchSlot; name: string; confidence: "high" | "medium" | "low"; specs: ComponentSpecs } | null {
+  const lower = text.toLowerCase();
+  if (/rs-?485|max485|max3485|uart level converter|ttl to rs/.test(lower)) {
+    return { slot: "max485", ...parseElectronics("max485", text) };
+  }
+  if (/esp32|huzzah|nodemcu|wemos|d1 mini/.test(lower)) {
+    return { slot: "esp32", ...parseElectronics("esp32", text) };
+  }
+  if (/resistor|ohm|ω/.test(lower) || /\b\d+(\.\d+)?\s*k\b/.test(lower)) {
+    return { slot: "resistor", ...parseElectronics("resistor", text) };
+  }
+  if (/\bled\b/.test(lower)) {
+    return { slot: "led", ...parseElectronics("led", text) };
+  }
+  return null;
 }
 
 function normalizeSpecs(slot: BenchSlot, specs: ComponentSpecs): ComponentSpecs {
@@ -194,10 +279,11 @@ function parseElectronics(slot: BenchSlot, text: string): { name: string; confid
   if (slot === "max485") {
     const three = lower.includes("max3485") || lower.includes("3.3");
     const xy = lower.includes("xy-017") || lower.includes("xy017");
+    const ttl = /ttl to rs-?485|rs-?485/.test(lower);
     return {
-      name: three ? "MAX3485 3.3V" : xy ? "XY-017 MAX485" : "MAX485",
-      confidence: three || xy || lower.includes("max485") ? "high" : "low",
-      specs: { logicVoltage: three ? "3.3V" : "5V", pinCount: 8, rowSpan: 3, pcbColor: three ? "#245c8a" : "#1f6b4a" },
+      name: ttl ? "TTL to RS485 converter" : three ? "MAX3485 3.3V" : xy ? "XY-017 MAX485" : "MAX485",
+      confidence: three || xy || ttl || lower.includes("max485") ? "high" : "low",
+      specs: { logicVoltage: ttl || three ? "3.3V/5V" : "5V", pinCount: 8, rowSpan: 3, pcbColor: three || ttl ? "#245c8a" : "#1f6b4a" },
     };
   }
   if (slot === "resistor") {
@@ -266,19 +352,39 @@ function presetsFor(slot: BenchSlot): Array<{ name: string; specs: ComponentSpec
 
 async function readProductPage(rawUrl: string): Promise<{ fetched: boolean; title: string; description: string; text: string; note: string }> {
   const start = assertPublicHttpUrl(rawUrl);
-  try {
-    const html = await fetchPublic(start);
-    const title = html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]?.trim() ?? "";
-    const description =
-      html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i)?.[1]?.trim() ??
-      html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+name=["']description["']/i)?.[1]?.trim() ??
-      "";
-    const text = html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 4000);
-    return { fetched: true, title, description, text, note: "" };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "fetch failed";
-    return { fetched: false, title: "", description: "", text: "", note: `Page fetch skipped: ${message}` };
+  const candidates = [start];
+  const asin = rawUrl.match(/\/(?:dp|gp\/product)\/([A-Z0-9]{10})/i)?.[1];
+  if (asin && /amazon\./i.test(start.hostname)) {
+    candidates.push(assertPublicHttpUrl(`https://${start.hostname}/gp/product/${asin}`));
   }
+  let lastError = "fetch failed";
+  for (const candidate of candidates) {
+    try {
+      const html = await fetchPublic(candidate);
+      const title = html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]?.trim() ?? "";
+      const description =
+        html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i)?.[1]?.trim() ??
+        html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+name=["']description["']/i)?.[1]?.trim() ??
+        "";
+      const text = html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 4000);
+      if (!pageLooksUnusable(title, description, text)) return { fetched: true, title, description, text, note: "" };
+      lastError = "retailer returned a blocked or empty product page";
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : "fetch failed";
+    }
+  }
+  if (asin) {
+    try {
+      const reader = await fetchPublic(assertPublicHttpUrl(`https://r.jina.ai/https://www.amazon.com/dp/${asin}`), 20000);
+      const title = reader.match(/^Title:\s*(.+)$/m)?.[1]?.trim() ?? "";
+      if (title && !pageLooksUnusable(title, title, reader.slice(0, 1500))) {
+        return { fetched: true, title, description: title, text: reader.slice(0, 4000), note: "" };
+      }
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : lastError;
+    }
+  }
+  return { fetched: false, title: "", description: "", text: "", note: `Page fetch skipped: ${lastError}` };
 }
 
 function assertPublicHttpUrl(raw: string): URL {
@@ -306,16 +412,20 @@ function isBlockedHost(hostname: string): boolean {
   return false;
 }
 
-async function fetchPublic(start: URL): Promise<string> {
+async function fetchPublic(start: URL, timeoutMs = 4000): Promise<string> {
   let current = start;
   for (let hop = 0; hop < 4; hop += 1) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch(current, {
         redirect: "manual",
         signal: controller.signal,
-        headers: { "User-Agent": "diystudio-local-guide/0.1", Accept: "text/html" },
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          Accept: "text/html",
+          "Accept-Language": "en-US,en;q=0.9",
+        },
       });
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get("location");
@@ -333,29 +443,61 @@ async function fetchPublic(start: URL): Promise<string> {
   throw new Error("too many redirects");
 }
 
-async function askModel(env: Env, slot: BenchSlot, text: string, imageDataUrl: string | null): Promise<{ name: string; confidence: "high" | "medium" | "low"; specs: ComponentSpecs } | null> {
-  const prompt = `Identify the electronics part for bench slot ${slot}. Return only JSON with keys name, confidence (high|medium|low), logicVoltage, pinCount, rowSpan, resistanceOhms, ledColor, pcbColor. Use null for unknown specs. For slot esp32, pinCount means pins per side, not the total of both header rows: 15 for a 30-pin DevKit, 19 for a 38-pin DevKit, and 22 for a 44-pin ESP32-S3. rowSpan is the breadboard pitch count between the two header rows. Context:\n${text.slice(0, 3500)}`;
+async function askModel(env: Env, text: string, imageDataUrl: string | null): Promise<{ slot: BenchSlot; name: string; confidence: "high" | "medium" | "low"; specs: ComponentSpecs } | null> {
+  const prompt = `Identify what this electronics product actually is. Do not assume it matches any bench slot. Return only JSON with keys slot (esp32|max485|resistor|led), name, confidence (high|medium|low), logicVoltage, pinCount, rowSpan, resistanceOhms, ledColor, pcbColor. Use null for unknown specs. An RS-485 or TTL-to-RS485 converter belongs in slot max485. For an ESP32, pinCount means pins per side, not the total of both header rows: 15 for a 30-pin DevKit, 19 for a 38-pin DevKit, and 22 for a 44-pin ESP32-S3. rowSpan is the breadboard pitch count between the two header rows. If the product cannot be identified from the evidence, set confidence to low and do not invent a part. Context:\n${text.slice(0, 3500)}`;
   try {
     const raw = await complete(env, prompt, imageDataUrl);
-    const jsonText = raw.match(/\{[\s\S]*\}/)?.[0];
-    if (!jsonText) return null;
-    const parsed = JSON.parse(jsonText) as Record<string, unknown>;
-    const confidence = parsed.confidence === "high" || parsed.confidence === "low" ? parsed.confidence : "medium";
-    return {
-      name: String(parsed.name || SLOT_LABEL[slot]).slice(0, 80),
-      confidence,
-      specs: {
+    return parseModelJson(raw);
+  } catch {
+    return null;
+  }
+}
+
+function parseModelJson(raw: string): { slot: BenchSlot; name: string; confidence: "high" | "medium" | "low"; specs: ComponentSpecs } | null {
+  const jsonText = raw.match(/\{[\s\S]*\}/)?.[0];
+  if (!jsonText) return null;
+  const parsed = JSON.parse(jsonText) as Record<string, unknown>;
+  const slot = isBenchSlot(parsed.slot) ? parsed.slot : classifyProduct(`${parsed.name ?? ""} ${raw}`)?.slot;
+  if (!slot) return null;
+  const confidence = parsed.confidence === "high" || parsed.confidence === "low" ? parsed.confidence : "medium";
+  return {
+    slot,
+    name: String(parsed.name || SLOT_LABEL[slot]).slice(0, 80),
+    confidence,
+    specs: {
         logicVoltage: typeof parsed.logicVoltage === "string" ? parsed.logicVoltage : undefined,
         pinCount: Number(parsed.pinCount) || undefined,
         rowSpan: Number(parsed.rowSpan) || undefined,
         resistanceOhms: Number(parsed.resistanceOhms) || undefined,
         ledColor: typeof parsed.ledColor === "string" ? parsed.ledColor : undefined,
         pcbColor: typeof parsed.pcbColor === "string" ? parsed.pcbColor : undefined,
-      },
-    };
-  } catch {
-    return null;
+    },
+  };
+}
+
+async function webLookup(env: Env, url: string, note: string): Promise<{ slot: BenchSlot; name: string; confidence: "high" | "medium" | "low"; specs: ComponentSpecs } | null> {
+  const prompt = `Look up this exact product URL and identify the electronics part. Do not guess from a bench slot. Return only JSON with keys slot (esp32|max485|resistor|led), name, confidence, logicVoltage, pinCount, rowSpan, resistanceOhms, ledColor, pcbColor. URL: ${url}\nNote: ${note}`;
+  for (const tool of ["web_search", "web_search_preview"]) {
+    try {
+      const response = await fetch("https://api.openai.com/v1/responses", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: env.LLM_MODEL || "gpt-4.1",
+          tools: [{ type: tool }],
+          input: prompt,
+        }),
+      });
+      if (!response.ok) continue;
+      const data = (await response.json()) as { output_text?: string; output?: Array<{ content?: Array<{ text?: string }> }> };
+      const raw = data.output_text || data.output?.flatMap((item) => item.content ?? []).map((item) => item.text ?? "").join("\n") || "";
+      const parsed = parseModelJson(raw);
+      if (parsed) return parsed;
+    } catch {
+      continue;
+    }
   }
+  return null;
 }
 
 async function complete(env: Env, prompt: string, imageDataUrl: string | null): Promise<string> {

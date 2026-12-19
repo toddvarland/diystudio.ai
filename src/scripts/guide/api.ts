@@ -1,0 +1,154 @@
+import type { CircuitState, GameState, StepDef } from "./types";
+
+export const API_BASE =
+  (typeof window !== "undefined" && (window as Window & { DIYSTUDIO_GUIDE_API?: string }).DIYSTUDIO_GUIDE_API) ||
+  "http://127.0.0.1:8787";
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+  });
+  const data = (await response.json()) as T & { error?: string };
+  if (!response.ok) {
+    const error = new Error(data.error || `Request failed: ${response.status}`) as Error & {
+      status: number;
+      data: unknown;
+    };
+    error.status = response.status;
+    error.data = data;
+    throw error;
+  }
+  return data;
+}
+
+export async function health() {
+  return request<{ ok: boolean; coach: string }>("/health");
+}
+
+export async function createSession(skill: string) {
+  return request<{ state: GameState; steps: StepDef[]; coach: string }>("/api/session", {
+    method: "POST",
+    body: JSON.stringify({ skill }),
+  });
+}
+
+export async function sendEvent(sessionId: string, type: string, circuit: CircuitState, detail?: Record<string, unknown>) {
+  return request<{ state: GameState }>(`/api/session/${sessionId}/event`, {
+    method: "POST",
+    body: JSON.stringify({ event: { type, at: new Date().toISOString(), detail }, circuit }),
+  });
+}
+
+export async function confirmGate(sessionId: string, gateId: string) {
+  return request<{ state: GameState }>(`/api/session/${sessionId}/gate`, {
+    method: "POST",
+    body: JSON.stringify({ gateId }),
+  });
+}
+
+export async function advance(sessionId: string) {
+  const response = await fetch(`${API_BASE}/api/session/${sessionId}/advance`, { method: "POST" });
+  return (await response.json()) as {
+    ok: boolean;
+    blocked?: string;
+    message?: string;
+    missingGates?: string[];
+    state: GameState;
+  };
+}
+
+export async function setPhase(sessionId: string, phase: string) {
+  return request<{ state: GameState }>(`/api/session/${sessionId}/phase`, {
+    method: "POST",
+    body: JSON.stringify({ phase }),
+  });
+}
+
+export async function topUp(sessionId: string) {
+  return request<{ state: GameState }>(`/api/credits/topup`, {
+    method: "POST",
+    body: JSON.stringify({ sessionId }),
+  });
+}
+
+export async function askCoach(
+  sessionId: string,
+  message: string,
+  intent: string,
+  onToken: (text: string) => void,
+): Promise<void> {
+  const response = await fetch(`${API_BASE}/api/coach`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+    body: JSON.stringify({ sessionId, message, intent, stream: true }),
+  });
+  if (response.status === 402) {
+    throw Object.assign(new Error("not enough credits"), { status: 402 });
+  }
+  if (!response.ok || !response.body) {
+    const data = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || "coach failed");
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop() ?? "";
+    for (const part of parts) {
+      const line = part.split("\n").find((item) => item.startsWith("data:"));
+      if (!line) continue;
+      const payload = JSON.parse(line.slice(5).trim()) as { type: string; text?: string; message?: string };
+      if (payload.type === "token" && payload.text) onToken(payload.text);
+      if (payload.type === "error") throw new Error(payload.message || "coach failed");
+    }
+  }
+}
+
+export async function explainScience(topic: string, depth: string) {
+  return request<{
+    topics: { id: string; title: string }[];
+    explanation: { title: string; prediction: string; hint: string; text: string; depth: string };
+  }>("/api/science", {
+    method: "POST",
+    body: JSON.stringify({ topic, depth }),
+  });
+}
+
+export async function loadQuiz() {
+  return request<{
+    questions: {
+      id: string;
+      prompt: string;
+      kind: "choice" | "short";
+      choices?: string[];
+      hint: string;
+      safety?: boolean;
+    }[];
+  }>("/api/quiz");
+}
+
+export async function answerQuiz(sessionId: string, questionId: string, answer: string) {
+  return request<{ correct: boolean; hint: string | null; explain: string }>(`/api/quiz/answer`, {
+    method: "POST",
+    body: JSON.stringify({ sessionId, questionId, answer }),
+  });
+}
+
+export async function completeQuiz(sessionId: string, score: number, total: number) {
+  return request<{ mastery: { score: number; total: number } }>(`/api/quiz/complete`, {
+    method: "POST",
+    body: JSON.stringify({ sessionId, score, total }),
+  });
+}
+
+export async function refreshSession(sessionId: string) {
+  return request<{ state: GameState; coach: string }>(`/api/session/${sessionId}`);
+}

@@ -1,0 +1,12 @@
+# Copy to .dev.vars to enable live LLM mode. Leave empty for the default mock coach.
+# Never commit .dev.vars.
+
+# OPENAI_API_KEY=
+# ANTHROPIC_API_KEY=
+# OLLAMA_BASE_URL=http://127.0.0.1:11434
+
+# Optional model override. Defaults:
+#   OpenAI: gpt-6.1-terra
+#   Anthropic: claude-sonnet-5-5
+#   Ollama: llama3.2
+# LLM_MODEL=

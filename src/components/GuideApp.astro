@@ -1,0 +1,70 @@
+---
+import "../styles/guide.css";
+---
+
+<div class="guide-page" data-guide>
+  <div class="guide-wrap">
+    <header class="guide-hero">
+      <h1>Guide prototype</h1>
+      <p>
+        Local-first dry-run of the ESPHome Midea XYE bench: ESP32, LED, resistor, and
+        MAX485. The simulator runs in this browser. The coach, safety gates, credits,
+        science, and quiz run on a local Wrangler Worker. No cloud account is required.
+      </p>
+    </header>
+
+    <p class="guide-offline" data-offline hidden></p>
+
+    <div class="guide-banner">
+      <div class="guide-meter">
+        <strong data-credits>100 local credits</strong>
+        <span data-coach-mode>Checking coach…</span>
+      </div>
+      <div class="guide-row">
+        <button type="button" class="guide-btn ghost" data-topup>Top up mock credits</button>
+        <button type="button" class="guide-btn" data-start>Ask the coach</button>
+      </div>
+    </div>
+
+    <div class="guide-layout">
+      <aside class="guide-card">
+        <h2>Steps</h2>
+        <ol class="step-list" data-steps></ol>
+      </aside>
+
+      <section class="guide-card">
+        <h2 data-step-title>Pre-flight</h2>
+        <p data-step-instruction></p>
+        <ul class="gate-list" data-gates></ul>
+        <div data-sim></div>
+        <div class="guide-actions">
+          <button type="button" class="guide-btn" data-done>Done</button>
+          <button type="button" class="guide-btn ghost" data-why>Why?</button>
+          <button type="button" class="guide-btn ghost" data-stuck>I'm stuck</button>
+          <button type="button" class="guide-btn ghost" data-science-open>Explain the Science</button>
+          <button type="button" class="guide-btn ghost" data-quiz-open>Quiz Me</button>
+        </div>
+        <p data-flow-status></p>
+      </section>
+
+      <aside class="guide-panel">
+        <h2>AI Guide</h2>
+        <div class="coach-log" data-coach>The mock coach works with zero API keys.</div>
+        <input class="coach-input" data-message placeholder="Ask about this step" />
+        <div class="guide-actions">
+          <button type="button" class="guide-btn" data-ask>Send</button>
+        </div>
+        <h2>GameState events</h2>
+        <pre class="event-log" data-events></pre>
+      </aside>
+    </div>
+
+    <section class="guide-card" data-science hidden></section>
+    <section class="guide-card" data-quiz hidden></section>
+  </div>
+</div>
+
+<script>
+  import { bootGuide } from "../scripts/guide/app";
+  bootGuide();
+</script>

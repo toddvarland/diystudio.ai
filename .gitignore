@@ -5,3 +5,7 @@ dist/
 *.log
 .env
 .env.*
+.dev.vars
+worker/node_modules/
+worker/.wrangler/
+worker/.dev.vars

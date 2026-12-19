@@ -135,6 +135,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   let selectedPin: string | null = null;
   let hvacLocked = true;
   let wiringMode = false;
+  let repositionMode = false;
   let expanded = false;
   let changeHandler: ((circuit: CircuitState, report: CircuitReport, eventType: string) => void) | null = null;
   const audio = new LabAudio();
@@ -145,6 +146,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       <div class="sim-menu" role="toolbar" aria-label="Lab controls">
         <button type="button" class="guide-btn" data-expand>Expand Lab</button>
         <button type="button" class="guide-btn" data-wire-mode>Add Wiring</button>
+        <button type="button" class="guide-btn" data-reposition>Reposition Component</button>
         <button type="button" class="guide-btn sim-clear" data-reset>Clear Wires</button>
         <button type="button" class="guide-btn ghost" data-preset="lab">Full Lab</button>
         <button type="button" class="guide-btn ghost" data-preset="overhead">Overhead</button>
@@ -160,6 +162,17 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       <div class="sim-wire-palette" data-wire-palette hidden>
         <p>Wiring mode: click two pins in 3D, or add a prepared jumper set.</p>
         <div class="sim-wire-actions" data-wire-actions></div>
+      </div>
+      <div class="sim-wire-palette" data-reposition-palette hidden>
+        <p>Reposition mode: click a placed part, then drag it, click the breadboard, rotate, or nudge.</p>
+        <div class="sim-wire-actions">
+          <button type="button" class="guide-btn ghost" data-rotate>Rotate 90°</button>
+          <button type="button" class="guide-btn ghost" data-nudge="-0.027,0">←</button>
+          <button type="button" class="guide-btn ghost" data-nudge="0.027,0">→</button>
+          <button type="button" class="guide-btn ghost" data-nudge="0,-0.027">↑</button>
+          <button type="button" class="guide-btn ghost" data-nudge="0,0.027">↓</button>
+          <button type="button" class="guide-btn ghost" data-reset-layout>Reset Layout</button>
+        </div>
       </div>
       <div class="sim-coach-drawer" data-coach-panel hidden></div>
       <div class="sim-toolbar">
@@ -189,6 +202,8 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   const canvas = root.querySelector("[data-canvas]") as HTMLCanvasElement;
   const expandBtn = root.querySelector("[data-expand]") as HTMLButtonElement;
   const wireBtn = root.querySelector("[data-wire-mode]") as HTMLButtonElement;
+  const repositionBtn = root.querySelector("[data-reposition]") as HTMLButtonElement;
+  const repositionPalette = root.querySelector("[data-reposition-palette]") as HTMLElement;
   const palette = root.querySelector("[data-wire-palette]") as HTMLElement;
   const wireActions = root.querySelector("[data-wire-actions]") as HTMLElement;
   const coachPanel = root.querySelector("[data-coach-panel]") as HTMLElement;
@@ -242,6 +257,17 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   });
   expandBtn.addEventListener("click", () => setExpanded(!expanded));
   wireBtn.addEventListener("click", () => setWiringMode(!wiringMode));
+  repositionBtn.addEventListener("click", () => setRepositionMode(!repositionMode));
+  root.querySelector("[data-rotate]")?.addEventListener("click", () => {
+    lab?.rotateSelected();
+  });
+  root.querySelectorAll("[data-nudge]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const [dx, dz] = ((button as HTMLElement).dataset.nudge || "0,0").split(",").map(Number);
+      lab?.nudgeSelected(dx, dz);
+    });
+  });
+  root.querySelector("[data-reset-layout]")?.addEventListener("click", () => lab?.resetLayout());
   root.querySelector("[data-coach-drawer]")?.addEventListener("click", () => {
     coachPanel.hidden = !coachPanel.hidden;
     refreshCoachDrawer();
@@ -249,6 +275,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   window.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
     if (wiringMode) setWiringMode(false);
+    else if (repositionMode) setRepositionMode(false);
     else if (expanded) setExpanded(false);
   });
   window.addEventListener("resize", () => lab?.resize());
@@ -260,7 +287,17 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
         onPin: handlePin,
         onPart: (partId) => {
           if (partId === "hvac") return;
+          if (repositionMode) {
+            lab?.selectPart(partId);
+            statusEl.textContent = `Selected ${partId}. Drag it, click the breadboard, or use Rotate / nudge.`;
+            return;
+          }
           placePart(partId);
+        },
+        onLayout: (layout) => {
+          changeHandler?.(structuredClone(circuit), evaluateCircuit(circuit), "reposition-part");
+          const payload = { type: "reposition-part", at: new Date().toISOString(), layout, circuit };
+          window.dispatchEvent(new CustomEvent("diystudio:gamestate", { detail: payload }));
         },
         onWire: (wireId) => {
           circuit.wires = circuit.wires.filter((wire) => wire.id !== wireId);
@@ -298,9 +335,24 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
 
   function setWiringMode(next: boolean) {
     wiringMode = next;
+    if (next) setRepositionMode(false);
     selectedPin = null;
     palette.hidden = !wiringMode;
     wireBtn.textContent = wiringMode ? "Done Wiring" : "Add Wiring";
+    sync();
+  }
+
+  function setRepositionMode(next: boolean) {
+    repositionMode = next;
+    if (next && wiringMode) {
+      wiringMode = false;
+      palette.hidden = true;
+      wireBtn.textContent = "Add Wiring";
+      selectedPin = null;
+    }
+    repositionPalette.hidden = !repositionMode;
+    repositionBtn.textContent = repositionMode ? "Done Repositioning" : "Reposition Component";
+    lab?.setRepositionMode(repositionMode);
     sync();
   }
 
@@ -327,6 +379,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       statusEl.textContent = "XYE terminals stay locked until the isolation gate is confirmed.";
       return;
     }
+    if (repositionMode) return;
     if (!wiringMode) setWiringMode(true);
     if (!selectedPin) {
       selectedPin = pin;
@@ -395,7 +448,9 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
           ? "Wiring mode: click the second pin to snap the jumper."
           : wiringMode
             ? "Wiring mode: click the first pin, or pick a jumper set."
-            : "Bench is idle. Follow the current step.";
+            : repositionMode
+              ? "Reposition mode: click a placed part, then drag, click the breadboard, rotate, or nudge."
+              : "Bench is idle. Follow the current step.";
     statusEl.dataset.tone = report.faults.length ? "fault" : report.ledLit ? "ok" : "idle";
     pill.textContent = statusEl.textContent;
     pill.dataset.tone = statusEl.dataset.tone;

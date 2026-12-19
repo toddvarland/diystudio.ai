@@ -2,6 +2,14 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { CircuitReport, CircuitState } from "../types";
 import { LabAudio } from "./audio";
+import {
+  clampToBreadboard,
+  cloneLayout,
+  DEFAULT_LAYOUT,
+  PIN_OFFSETS,
+  worldFromLocal,
+  type Layout,
+} from "./layout";
 import { breadboardTexture, labelTexture, matTexture, psuTexture, scopeTexture, woodTexture } from "./textures";
 
 export interface PinMeta {
@@ -16,6 +24,8 @@ export interface LabCallbacks {
   onPart: (partId: string) => void;
   onWire: (wireId: string) => void;
   onHover: (label: string | null) => void;
+  onBreadboard?: (x: number, z: number) => void;
+  onLayout?: (layout: Layout) => void;
 }
 
 export interface LabHandle {
@@ -28,37 +38,42 @@ export interface LabHandle {
   ) => void;
   setPreset: (name: string) => void;
   resize: () => void;
+  setRepositionMode: (on: boolean) => void;
+  selectPart: (partId: string | null) => void;
+  rotateSelected: () => void;
+  nudgeSelected: (dx: number, dz: number) => void;
+  resetLayout: () => void;
   dispose: () => void;
 }
 
 const PRESETS: Record<string, { pos: THREE.Vector3; target: THREE.Vector3 }> = {
   lab: { pos: new THREE.Vector3(1.55, 1.55, 2.15), target: new THREE.Vector3(0, 0.88, 0.04) },
-  overhead: { pos: new THREE.Vector3(0.02, 2.15, 0.08), target: new THREE.Vector3(0, 0.86, 0.04) },
-  esp32: { pos: new THREE.Vector3(-0.42, 1.28, 0.72), target: new THREE.Vector3(-0.28, 0.9, 0.04) },
-  max485: { pos: new THREE.Vector3(0.48, 1.22, 0.78), target: new THREE.Vector3(0.28, 0.9, 0.12) },
-  meter: { pos: new THREE.Vector3(-1.35, 1.25, 0.7), target: new THREE.Vector3(-1.15, 0.95, -0.15) },
+  overhead: { pos: new THREE.Vector3(0.02, 2.2, 0.55), target: new THREE.Vector3(0, 0.86, 0.04) },
+  esp32: { pos: new THREE.Vector3(-0.34, 1.22, 0.62), target: new THREE.Vector3(-0.34, 0.9, 0.04) },
+  max485: { pos: new THREE.Vector3(0.42, 1.2, 0.78), target: new THREE.Vector3(0.28, 0.9, 0.2) },
+  meter: { pos: new THREE.Vector3(0.0, 1.7, 1.45), target: new THREE.Vector3(0.0, 1.02, -0.55) },
 };
 
 export const LAB_PINS: PinMeta[] = [
-  pin("esp32.3v3", "3V3", "esp32", -0.54, 0.91, -0.08),
-  pin("esp32.gnd", "GND", "esp32", -0.54, 0.91, 0.0),
-  pin("esp32.vin", "VIN", "esp32", -0.54, 0.91, 0.08),
-  pin("esp32.gpio2", "GPIO2", "esp32", -0.22, 0.91, -0.08),
-  pin("esp32.gpio4", "GPIO4", "esp32", -0.22, 0.91, 0.0),
-  pin("esp32.gpio16", "GPIO16 RX", "esp32", -0.22, 0.91, 0.08),
-  pin("esp32.gpio17", "GPIO17 TX", "esp32", -0.22, 0.91, 0.16),
-  pin("res.a", "R", "resistor", -0.02, 0.91, -0.14),
-  pin("res.b", "R", "resistor", 0.14, 0.91, -0.14),
-  pin("led.anode", "A+", "led", 0.26, 0.93, -0.16),
-  pin("led.cathode", "K-", "led", 0.26, 0.93, -0.08),
-  pin("max.vcc", "VCC", "max485", 0.18, 0.91, 0.16),
-  pin("max.gnd", "GND", "max485", 0.18, 0.91, 0.24),
-  pin("max.ro", "RO", "max485", 0.18, 0.91, 0.32),
-  pin("max.di", "DI", "max485", 0.18, 0.91, 0.38),
-  pin("max.de", "DE", "max485", 0.5, 0.91, 0.16),
-  pin("max.re", "RE", "max485", 0.5, 0.91, 0.24),
-  pin("max.a", "A", "max485", 0.5, 0.91, 0.32),
-  pin("max.b", "B", "max485", 0.5, 0.91, 0.38),
+  pin("esp32.3v3", "3V3", "esp32", 0, 0.91, 0),
+  pin("esp32.gnd", "GND", "esp32", 0, 0.91, 0),
+  pin("esp32.vin", "VIN", "esp32", 0, 0.91, 0),
+  pin("esp32.gpio2", "GPIO2", "esp32", 0, 0.91, 0),
+  pin("esp32.gpio4", "GPIO4", "esp32", 0, 0.91, 0),
+  pin("esp32.gpio16", "GPIO16 RX", "esp32", 0, 0.91, 0),
+  pin("esp32.gpio17", "GPIO17 TX", "esp32", 0, 0.91, 0),
+  pin("res.a", "R", "resistor", 0, 0.91, 0),
+  pin("res.b", "R", "resistor", 0, 0.91, 0),
+  pin("led.anode", "A+", "led", 0, 0.93, 0),
+  pin("led.cathode", "K-", "led", 0, 0.93, 0),
+  pin("max.vcc", "VCC", "max485", 0, 0.91, 0),
+  pin("max.gnd", "GND", "max485", 0, 0.91, 0),
+  pin("max.ro", "RO", "max485", 0, 0.91, 0),
+  pin("max.di", "DI", "max485", 0, 0.91, 0),
+  pin("max.de", "DE", "max485", 0, 0.91, 0),
+  pin("max.re", "RE", "max485", 0, 0.91, 0),
+  pin("max.a", "A", "max485", 0, 0.91, 0),
+  pin("max.b", "B", "max485", 0, 0.91, 0),
   pin("hvac.x", "X", "hvac", 0.92, 0.92, 0.08),
   pin("hvac.y", "Y", "hvac", 0.92, 0.92, 0.18),
   pin("hvac.e", "E", "hvac", 0.92, 0.92, 0.28),
@@ -99,19 +114,28 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
   controls.minDistance = 0.45;
   controls.maxDistance = 4.5;
 
-  scene.add(new THREE.HemisphereLight("#f3efe6", "#3a2a1c", 1.05));
-  scene.add(new THREE.AmbientLight("#f0e2cc", 0.28));
-  const lamp = new THREE.SpotLight("#ffe2b8", 22, 6, Math.PI / 5, 0.35, 1.2);
-  lamp.position.set(0, 1.92, 0.04);
+  scene.add(new THREE.HemisphereLight("#fff4e4", "#4a3b2c", 1.15));
+  scene.add(new THREE.AmbientLight("#f3e6d2", 0.42));
+  const lamp = new THREE.DirectionalLight("#ffe6c4", 1.55);
+  lamp.position.set(0.4, 4.2, 1.1);
   lamp.castShadow = true;
-  lamp.shadow.mapSize.set(1024, 1024);
+  lamp.shadow.mapSize.set(2048, 2048);
+  lamp.shadow.camera.left = -2.4;
+  lamp.shadow.camera.right = 2.4;
+  lamp.shadow.camera.top = 2.4;
+  lamp.shadow.camera.bottom = -2.4;
+  lamp.shadow.camera.near = 0.5;
+  lamp.shadow.camera.far = 10;
   scene.add(lamp);
   scene.add(lamp.target);
   lamp.target.position.set(0, 0.8, 0);
+  const fill = new THREE.DirectionalLight("#f7efe4", 0.55);
+  fill.position.set(-1.6, 3.2, -0.8);
+  scene.add(fill);
 
   buildRoom(scene);
-  const psuScreen = makeScreen(scene, -1.18, 1.02, -0.22, 0.34, 0.18);
-  const scopeScreen = makeScreen(scene, 1.18, 1.08, -0.18, 0.38, 0.2);
+  const psuScreen = makeScreen(scene, -0.72, 1.02, -0.62, 0.34, 0.18);
+  const scopeScreen = makeScreen(scene, 0.72, 1.08, -0.62, 0.38, 0.2);
   const parts = buildParts(scene);
   const pinMeshes = buildPins(scene);
   const pinLabels = new Map<string, THREE.Sprite>();
@@ -137,7 +161,7 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
   scene.add(hoverRing);
 
   const ledLight = new THREE.PointLight("#ff4d4d", 0, 0.6);
-  ledLight.position.set(0.26, 1.02, -0.12);
+  ledLight.position.set(DEFAULT_LAYOUT.led.x, 1.02, DEFAULT_LAYOUT.led.z);
   scene.add(ledLight);
   const faultLight = new THREE.PointLight("#ff3b2f", 0, 1.4);
   faultLight.position.set(0, 1.05, 0);
@@ -160,6 +184,11 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
   let selectedPin: string | null = null;
   let hvacLocked = true;
   let wiringMode = false;
+  let repositionMode = false;
+  let selectedPart: string | null = null;
+  let layout = cloneLayout(DEFAULT_LAYOUT);
+  let dragging = false;
+  applyLayout();
   let tween: { t: number; fromPos: THREE.Vector3; toPos: THREE.Vector3; fromTarget: THREE.Vector3; toTarget: THREE.Vector3 } | null =
     null;
   let frame = 0;
@@ -186,10 +215,19 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
     return raycaster.intersectObjects(objects, true)[0] ?? null;
   }
 
+  function hitData(object?: THREE.Object3D | null) {
+    let current: THREE.Object3D | null | undefined = object;
+    while (current) {
+      if (current.userData?.kind) return current.userData as { kind?: string; id?: string; label?: string };
+      current = current.parent;
+    }
+    return {};
+  }
+
   canvas.addEventListener("pointermove", (event) => {
     pointerFromEvent(event);
     const found = hit();
-    const data = found?.object.userData ?? {};
+    const data = hitData(found?.object);
     if (data.kind === "pin") {
       hoverRing.visible = true;
       hoverRing.position.copy(found!.object.getWorldPosition(new THREE.Vector3()));
@@ -197,6 +235,9 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
     } else if (data.kind === "part") {
       hoverRing.visible = false;
       callbacks.onHover(String(data.label));
+    } else if (data.kind === "breadboard") {
+      hoverRing.visible = false;
+      callbacks.onHover(repositionMode && selectedPart ? "Breadboard · click to move the selected part" : "Breadboard");
     } else if (data.kind === "wire") {
       hoverRing.visible = false;
       callbacks.onHover("Jumper wire · click to remove");
@@ -204,17 +245,57 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
       hoverRing.visible = false;
       callbacks.onHover(null);
     }
-    updatePreview(found?.object.userData?.kind === "pin" ? found.object.getWorldPosition(new THREE.Vector3()) : null);
+    updatePreview(hitData(found?.object).kind === "pin" ? found!.object.getWorldPosition(new THREE.Vector3()) : null);
+    if (dragging && selectedPart && repositionMode) {
+      const point = breadboardPoint();
+      if (point) movePart(selectedPart, point.x, point.z, false);
+    }
   });
 
   canvas.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
     pointerFromEvent(event);
     const found = hit();
-    const data = found?.object.userData ?? {};
+    const data = hitData(found?.object);
+    if (repositionMode) {
+      if (data.kind === "pin") {
+        const pinPart = LAB_PINS.find((item) => item.id === data.id)?.part;
+        if (pinPart && pinPart !== "hvac") {
+          selectedPart = pinPart;
+          callbacks.onPart(selectedPart);
+          applyLayout();
+          return;
+        }
+      }
+      if (data.kind === "part" && data.id !== "hvac" && data.id !== "breadboard") {
+        selectedPart = String(data.id);
+        callbacks.onPart(selectedPart);
+        if (circuit.placed.includes(selectedPart)) {
+          dragging = true;
+          controls.enabled = false;
+        }
+        applyLayout();
+        return;
+      }
+      if (data.kind === "breadboard" && selectedPart) {
+        const point = breadboardPoint();
+        if (point) {
+          movePart(selectedPart, point.x, point.z, true);
+          callbacks.onBreadboard?.(point.x, point.z);
+        }
+        return;
+      }
+    }
     if (data.kind === "pin") callbacks.onPin(String(data.id));
     else if (data.kind === "part") callbacks.onPart(String(data.id));
     else if (data.kind === "wire") callbacks.onWire(String(data.id));
+  });
+
+  canvas.addEventListener("pointerup", () => {
+    if (!dragging) return;
+    dragging = false;
+    controls.enabled = true;
+    callbacks.onLayout?.(cloneLayout(layout));
   });
 
   const observer = new ResizeObserver(resize);
@@ -303,6 +384,47 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
     previewWire.visible = true;
   }
 
+  function breadboardPoint(): { x: number; z: number } | null {
+    raycaster.setFromCamera(pointer, camera);
+    if (!raycaster.ray.intersectPlane(benchPlane, previewPoint)) return null;
+    return clampToBreadboard(previewPoint.x, previewPoint.z);
+  }
+
+  function movePart(partId: string, x: number, z: number, notify: boolean) {
+    if (!layout[partId]) return;
+    const next = clampToBreadboard(x, z);
+    layout[partId].x = next.x;
+    layout[partId].z = next.z;
+    applyLayout();
+    if (notify) callbacks.onLayout?.(cloneLayout(layout));
+  }
+
+  function applyLayout() {
+    for (const [partId, pose] of Object.entries(layout)) {
+      const group = parts.get(partId);
+      if (!group) continue;
+      group.position.x = pose.x;
+      group.position.z = pose.z;
+      group.rotation.y = (pose.rot * Math.PI) / 180;
+    }
+    for (const meta of LAB_PINS) {
+      const offset = PIN_OFFSETS[meta.id];
+      if (!offset) continue;
+      const pose = layout[offset.part];
+      const world = worldFromLocal(pose, offset.x, offset.z);
+      meta.position.set(world.x, offset.y, world.z);
+      pinMeshes.get(meta.id)?.position.copy(meta.position);
+      const label = pinLabels.get(meta.id);
+      if (label) {
+        const outward = world.x < 0 ? -0.07 : 0.07;
+        label.position.set(world.x + outward, offset.y + 0.055, world.z);
+      }
+    }
+    const ledPose = layout.led;
+    if (ledPose) ledLight.position.set(ledPose.x, 1.02, ledPose.z);
+    syncScene();
+  }
+
   function syncScene() {
     for (const [id, group] of parts) {
       const placed = id === "hvac" || id === "breadboard" || circuit.placed.includes(id);
@@ -311,6 +433,8 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
         if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshStandardMaterial && child.userData.ghostable) {
           child.material.transparent = !placed;
           child.material.opacity = placed ? 1 : 0.28;
+          child.material.emissive = new THREE.Color(repositionMode && selectedPart === id ? "#e7a07a" : "#000000");
+          child.material.emissiveIntensity = repositionMode && selectedPart === id ? 0.35 : 0;
         }
       });
     }
@@ -357,6 +481,34 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
       syncScene();
     },
     resize,
+    setRepositionMode(on) {
+      repositionMode = on;
+      if (!on) {
+        selectedPart = null;
+        dragging = false;
+        controls.enabled = true;
+      }
+      applyLayout();
+    },
+    selectPart(partId) {
+      selectedPart = partId;
+      applyLayout();
+    },
+    rotateSelected() {
+      if (!selectedPart || !layout[selectedPart]) return;
+      layout[selectedPart].rot = (layout[selectedPart].rot + 90) % 360;
+      applyLayout();
+      callbacks.onLayout?.(cloneLayout(layout));
+    },
+    nudgeSelected(dx, dz) {
+      if (!selectedPart || !layout[selectedPart]) return;
+      movePart(selectedPart, layout[selectedPart].x + dx, layout[selectedPart].z + dz, true);
+    },
+    resetLayout() {
+      layout = cloneLayout(DEFAULT_LAYOUT);
+      applyLayout();
+      callbacks.onLayout?.(cloneLayout(layout));
+    },
     setPreset(name) {
       const preset = PRESETS[name] ?? PRESETS.lab;
       tween = {
@@ -419,18 +571,13 @@ function buildRoom(scene: THREE.Scene) {
   mat.receiveShadow = true;
   scene.add(mat);
 
-  const shade = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.16, 16), new THREE.MeshStandardMaterial({ color: "#d9c7a2" }));
-  shade.position.set(0, 1.84, 0.04);
-  shade.rotation.x = Math.PI;
-  scene.add(shade);
-
   const psu = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.28), new THREE.MeshStandardMaterial({ color: "#2c3338", metalness: 0.3, roughness: 0.4 }));
-  psu.position.set(-1.18, 0.96, -0.22);
+  psu.position.set(-0.72, 0.96, -0.62);
   psu.castShadow = true;
   scene.add(psu);
 
   const scope = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.3, 0.26), new THREE.MeshStandardMaterial({ color: "#1d2428", metalness: 0.25, roughness: 0.45 }));
-  scope.position.set(1.18, 0.97, -0.18);
+  scope.position.set(0.72, 0.97, -0.62);
   scope.castShadow = true;
   scene.add(scope);
 
@@ -453,8 +600,8 @@ function buildRoom(scene: THREE.Scene) {
 
 function makeScreen(scene: THREE.Scene, x: number, y: number, z: number, w: number, h: number) {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: psuTexture("0.00", "0.00", false) }));
-  mesh.position.set(x, y, z + 0.15);
-  mesh.rotation.y = x < 0 ? 0.35 : -0.35;
+  mesh.position.set(x, y, z + 0.145);
+  mesh.rotation.y = 0;
   scene.add(mesh);
   return mesh;
 }
@@ -474,37 +621,36 @@ function buildParts(scene: THREE.Scene): Map<string, THREE.Group> {
   );
   face.rotation.x = -Math.PI / 2;
   face.position.y = 0.0205;
+  face.userData = { kind: "breadboard" };
+  breadboard.userData = { kind: "breadboard" };
   breadboard.add(face);
   breadboard.position.set(-0.02, 0.835, 0.04);
   scene.add(breadboard);
   parts.set("breadboard", breadboard);
 
   const esp = new THREE.Group();
-  const pcb = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.016, 0.42), ghostMat("#121820"));
+  const pcb = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.016, 0.24), ghostMat("#121820"));
   pcb.userData.ghostable = true;
   pcb.castShadow = true;
   esp.add(pcb);
   const shield = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.028, 0.14), ghostMat("#9aa3ad", 0.6));
-  shield.position.set(0, 0.02, -0.06);
+  shield.position.set(-0.04, 0.02, 0);
   shield.userData.ghostable = true;
   esp.add(shield);
-  const usb = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.018, 0.045), ghostMat("#c0c6cc", 0.7));
-  usb.position.set(0, 0.01, 0.22);
+  const usb = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.018, 0.07), ghostMat("#c0c6cc", 0.7));
+  usb.position.set(-0.24, 0.01, 0);
   usb.userData.ghostable = true;
   esp.add(usb);
-  for (const x of [-0.15, 0.15]) {
-    for (let i = 0; i < 6; i += 1) {
-      const header = new THREE.Mesh(
-        new THREE.BoxGeometry(0.018, 0.03, 0.018),
-        ghostMat("#1a1a1a"),
-      );
-      header.position.set(x, -0.01, -0.12 + i * 0.05);
+  for (const z of [-0.11, 0.11]) {
+    for (let i = 0; i < 7; i += 1) {
+      const header = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.03, 0.018), ghostMat("#1a1a1a"));
+      header.position.set(-0.16 + i * 0.05, -0.012, z);
       header.userData.ghostable = true;
       esp.add(header);
     }
   }
   addLabel(esp, "ESP32", 0, 0.08, 0);
-  esp.position.set(-0.38, 0.875, 0.04);
+  esp.position.set(DEFAULT_LAYOUT.esp32.x, 0.875, DEFAULT_LAYOUT.esp32.z);
   esp.userData = { kind: "part", id: "esp32", label: "ESP32 DevKit · click to place" };
   scene.add(esp);
   parts.set("esp32", esp);
@@ -523,7 +669,7 @@ function buildParts(scene: THREE.Scene): Map<string, THREE.Group> {
     resistor.add(band);
   });
   addLabel(resistor, "220Ω", 0, 0.06, 0);
-  resistor.position.set(0.06, 0.885, -0.14);
+  resistor.position.set(DEFAULT_LAYOUT.resistor.x, 0.885, DEFAULT_LAYOUT.resistor.z);
   resistor.userData = { kind: "part", id: "resistor", label: "220 Ω resistor · click to place" };
   scene.add(resistor);
   parts.set("resistor", resistor);
@@ -545,21 +691,21 @@ function buildParts(scene: THREE.Scene): Map<string, THREE.Group> {
   dome.userData.ghostable = true;
   led.add(dome);
   addLabel(led, "LED", 0, 0.09, 0);
-  led.position.set(0.26, 0.91, -0.12);
+  led.position.set(DEFAULT_LAYOUT.led.x, 0.91, DEFAULT_LAYOUT.led.z);
   led.userData = { kind: "part", id: "led", label: "LED · click to place" };
   scene.add(led);
   parts.set("led", led);
 
   const max = new THREE.Group();
-  const maxPcb = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.014, 0.26), ghostMat("#1f6b4a"));
+  const maxPcb = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.014, 0.18), ghostMat("#1f6b4a"));
   maxPcb.userData.ghostable = true;
   max.add(maxPcb);
   const term = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.16), ghostMat("#2f8f5b"));
-  term.position.set(0.18, 0.03, 0);
+  term.position.set(0.14, 0.03, 0);
   term.userData.ghostable = true;
   max.add(term);
   addLabel(max, "MAX485", 0, 0.08, 0);
-  max.position.set(0.34, 0.868, 0.26);
+  max.position.set(DEFAULT_LAYOUT.max485.x, 0.868, DEFAULT_LAYOUT.max485.z);
   max.userData = { kind: "part", id: "max485", label: "MAX485 module · click to place" };
   scene.add(max);
   parts.set("max485", max);

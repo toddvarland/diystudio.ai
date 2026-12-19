@@ -79,13 +79,27 @@ export async function bootGuide() {
   project = intake.project;
   greeting = intake.greeting;
   questions = intake.questions;
-  const started = await createSession("first-build", project.slug);
+  const savedId = localStorage.getItem("diystudio-guide-session");
+  let started;
+  try {
+    started = savedId ? await refreshSession(savedId) : null;
+  } catch {
+    started = null;
+  }
+  if (!started || started.state.projectSlug !== project.slug) {
+    const created = await createSession("first-build", project.slug);
+    started = { state: created.state, steps: created.steps, gates: created.gates };
+  }
   state = started.state;
   steps = started.steps;
   gates = started.gates;
+  localStorage.setItem("diystudio-guide-session", state.sessionId);
   els.hero.textContent = `${project.title}: ${project.summary} Hardware context: ${project.hardware}`;
-  renderIntake(intake.greeting);
-  els.coach.textContent = intake.greeting;
+  if (state.phase !== "intake") openWorkspace();
+  else {
+    renderIntake(intake.greeting);
+    els.coach.textContent = intake.greeting;
+  }
 
   root.querySelector("[data-intake-send]")?.addEventListener("click", () => {
     void answerIntake(els.intakeInput.value);
@@ -153,22 +167,33 @@ export async function bootGuide() {
     steps = result.steps;
     gates = result.gates;
     project = result.project;
+    openWorkspace();
+    els.coach.textContent = `Goal: ${answers.outcome}. Readiness: ${answers.readiness}. Start path: ${answers.path}. ${
+      project.hasBenchSimulator
+        ? "The bench workspace is ready. Start with the current step."
+        : "This card uses a guided plan. The full bench simulator is currently built for ESPHome Midea XYE."
+    }`;
+  }
+
+  function openWorkspace() {
+    if (!project || !state) return;
     els.intake.hidden = true;
     els.workspace.hidden = false;
     if (project.hasBenchSimulator) {
       simulator = mountSimulator(els.sim);
       simulator.onChange(onCircuitChange);
+      simulator.setCircuit(state.circuit);
+      simulator.restoreBench({
+        components: (state.components ?? {}) as Record<string, { name: string; specs?: Record<string, unknown> }>,
+        layout: state.layout,
+        dualBoard: state.dualBoard,
+      });
     } else {
       els.sim.innerHTML = "";
       els.simNote.hidden = false;
       els.simNote.innerHTML = `The full bench dry-run simulator is currently built for <a href="/guide-prototype/?project=esphome-midea-xye">ESPHome Midea XYE</a>. This card uses a guided plan, safety gates, coach, science, and quiz.`;
     }
     render();
-    els.coach.textContent = `Goal: ${answers.outcome}. Readiness: ${answers.readiness}. Start path: ${answers.path}. ${
-      project.hasBenchSimulator
-        ? "The bench workspace is ready. Start with the current step."
-        : "This card uses a guided plan. The full bench simulator is currently built for ESPHome Midea XYE."
-    }`;
     if (state.scienceUnlocked) void openScience();
   }
 
@@ -189,7 +214,7 @@ export async function bootGuide() {
     els.events.textContent = eventLines.slice(0, 12).join("\n");
     window.dispatchEvent(new CustomEvent("diystudio:gamestate", { detail: payload }));
     try {
-      const result = await sendEvent(state.sessionId, eventType, circuit, { report }, simulator?.getComponents());
+      const result = await sendEvent(state.sessionId, eventType, circuit, { report }, simulator?.getComponents(), simulator?.getBench());
       state = result.state;
       if (els.status.textContent === "Step saved.") els.status.textContent = "";
       renderCredits();

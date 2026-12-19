@@ -1,6 +1,7 @@
 import { identifyComponent } from "./api";
 import { evaluateCircuit } from "./circuit";
 import { LabAudio } from "./lab/audio";
+import type { Layout } from "./lab/layout";
 import { createLab, hasWebGL, type BenchComponent, type LabHandle } from "./lab/world";
 import type { CircuitReport, CircuitState } from "./types";
 
@@ -130,6 +131,8 @@ export interface SimulatorHandle {
   setLockedHvac: (locked: boolean) => void;
   onChange: (handler: (circuit: CircuitState, report: CircuitReport, eventType: string) => void) => void;
   getComponents: () => Record<string, BenchComponent>;
+  getBench: () => { components: Record<string, BenchComponent>; layout: Layout; dualBoard: boolean };
+  restoreBench: (bench: { components?: Record<string, BenchComponent>; layout?: Layout; dualBoard?: boolean }) => void;
 }
 
 export function mountSimulator(root: HTMLElement): SimulatorHandle {
@@ -529,6 +532,22 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       changeHandler = handler;
     },
     getComponents: () => structuredClone(components),
+    getBench: () => ({
+      components: structuredClone(components),
+      layout: lab?.getLayout() ?? {},
+      dualBoard,
+    }),
+    restoreBench: (bench) => {
+      components = structuredClone(bench.components ?? {});
+      dualBoard = Boolean(bench.dualBoard);
+      lab?.setDualBoard(dualBoard, components.esp32?.specs?.rowSpan ?? 9);
+      lab?.applyComponents(components);
+      if (bench.layout) lab?.setLayout(bench.layout);
+      (root.querySelector("button[data-dual-board]") as HTMLButtonElement).textContent = dualBoard ? "Single Board" : "Dual Board";
+      shell.dataset.dualBoard = dualBoard ? "true" : "false";
+      renderReplaceSlots();
+      sync();
+    },
   };
 
   function setReplaceMode(next: boolean) {
@@ -761,7 +780,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     components[slot] = { name, specs, source: identified.source, confidence: identified.confidence };
     if (!circuit.placed.includes(slot)) circuit.placed = [...circuit.placed, slot];
     if (slot === "esp32" && (specs.rowSpan ?? 9) >= 10) dualBoard = true;
-    lab?.setDualBoard(dualBoard, specs.rowSpan ?? components.esp32?.specs?.rowSpan ?? 9);
+    if (slot === "esp32") lab?.setDualBoard(dualBoard, specs.rowSpan ?? 9);
     lab?.applyComponents(components);
     (root.querySelector("button[data-dual-board]") as HTMLButtonElement).textContent = dualBoard ? "Single Board" : "Dual Board";
     shell.dataset.dualBoard = dualBoard ? "true" : "false";

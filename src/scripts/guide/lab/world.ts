@@ -61,6 +61,8 @@ export interface LabHandle {
   resetLayout: () => void;
   applyComponents: (components: Record<string, BenchComponent>) => void;
   setDualBoard: (on: boolean, rowSpan?: number) => void;
+  getLayout: () => Layout;
+  setLayout: (next: Layout) => void;
   dispose: () => void;
 }
 
@@ -550,10 +552,11 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
     applyComponents(components) {
       const esp = components.esp32;
       const span = esp?.specs?.rowSpan ?? 9;
+      const previous = layout.esp32 ? { ...layout.esp32 } : null;
       applyEspGeometry(esp?.specs?.pinCount ?? 15, span, isDualBoard() || span >= 10);
       syncDualBoard(parts);
       refreshEspHeaders(parts.get("esp32"));
-      if (layout.esp32) layout.esp32 = { ...layout.esp32, x: DEFAULT_LAYOUT.esp32.x, z: DEFAULT_LAYOUT.esp32.z };
+      if (previous) layout.esp32 = snapPoseToHoles("esp32", previous);
       setPartLabel(parts.get("esp32"), esp?.name || "ESP32");
       setPartLabel(parts.get("max485"), components.max485?.name || "MAX485");
       setPartLabel(parts.get("resistor"), components.resistor?.name || "220Ω");
@@ -567,11 +570,22 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
       }
       applyLayout();
     },
+    getLayout() {
+      return cloneLayout(layout);
+    },
+    setLayout(next) {
+      layout = cloneLayout(next);
+      for (const partId of ["esp32", "max485", "resistor", "led"]) {
+        if (layout[partId]) layout[partId] = snapPoseToHoles(partId, layout[partId]);
+      }
+      applyLayout();
+    },
     setDualBoard(on, rowSpan = 9) {
+      const previous = layout.esp32 ? { ...layout.esp32 } : null;
       applyEspGeometry(ESP32_HEADER.pins, rowSpan, on);
       syncDualBoard(parts);
       refreshEspHeaders(parts.get("esp32"));
-      if (layout.esp32) layout.esp32 = snapPoseToHoles("esp32", { ...layout.esp32, x: DEFAULT_LAYOUT.esp32.x, z: DEFAULT_LAYOUT.esp32.z });
+      if (previous) layout.esp32 = snapPoseToHoles("esp32", previous);
       applyLayout();
     },
     frameBench() {

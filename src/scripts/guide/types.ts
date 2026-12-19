@@ -36,6 +36,8 @@ export interface GameState {
   intake: Record<string, string>;
   scienceUnlocked: boolean;
   components?: Record<string, unknown>;
+  layout?: Record<string, { x: number; z: number; rot: number }>;
+  dualBoard?: boolean;
   lastEvent?: { type: string; at: string; detail?: Record<string, unknown> };
 }
 

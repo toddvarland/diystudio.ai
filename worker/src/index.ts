@@ -333,6 +333,11 @@ async function applyEvent(db: D1Database, state: GameState, body: Record<string,
   if (body.components && typeof body.components === "object") {
     state.components = body.components as Record<string, unknown>;
   }
+  const bench = body.bench && typeof body.bench === "object" ? (body.bench as Record<string, unknown>) : null;
+  if (bench?.layout && typeof bench.layout === "object") {
+    state.layout = bench.layout as GameState["layout"];
+  }
+  if (typeof bench?.dualBoard === "boolean") state.dualBoard = bench.dualBoard;
   const report = evaluateCircuit(state.circuit);
   state.mistakes = report.mistakes;
   state.ledLit = report.ledLit;

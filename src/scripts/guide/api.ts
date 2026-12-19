@@ -67,10 +67,11 @@ export async function sendEvent(
   circuit: CircuitState,
   detail?: Record<string, unknown>,
   components?: Record<string, unknown>,
+  bench?: Record<string, unknown>,
 ) {
   return request<{ state: GameState }>(`/api/session/${sessionId}/event`, {
     method: "POST",
-    body: JSON.stringify({ event: { type, at: new Date().toISOString(), detail }, circuit, components }),
+    body: JSON.stringify({ event: { type, at: new Date().toISOString(), detail }, circuit, components, bench }),
   });
 }
 
@@ -188,5 +189,5 @@ export async function completeQuiz(sessionId: string, score: number, total: numb
 }
 
 export async function refreshSession(sessionId: string) {
-  return request<{ state: GameState; coach: string }>(`/api/session/${sessionId}`);
+  return request<{ state: GameState; steps: StepDef[]; gates: { id: string; label: string }[]; coach: string }>(`/api/session/${sessionId}`);
 }

@@ -52,6 +52,7 @@ export interface LabHandle {
     wiringMode?: boolean,
   ) => void;
   setPreset: (name: string) => void;
+  frameBench: () => void;
   resize: () => void;
   setRepositionMode: (on: boolean) => void;
   selectPart: (partId: string | null) => void;
@@ -78,7 +79,7 @@ export interface BenchComponent {
 }
 
 const PRESETS: Record<string, { pos: THREE.Vector3; target: THREE.Vector3 }> = {
-  lab: { pos: new THREE.Vector3(1.55, 1.55, 2.15), target: new THREE.Vector3(0, 0.88, 0) },
+  lab: { pos: new THREE.Vector3(0.62, 1.38, 1.12), target: new THREE.Vector3(0, 0.84, 0.04) },
   overhead: { pos: new THREE.Vector3(0.02, 2.2, 0.55), target: new THREE.Vector3(0, 0.86, 0) },
   esp32: { pos: new THREE.Vector3(DEFAULT_LAYOUT.esp32.x, 1.22, 0.58), target: new THREE.Vector3(DEFAULT_LAYOUT.esp32.x, 0.9, 0) },
   max485: { pos: new THREE.Vector3(DEFAULT_LAYOUT.max485.x + 0.14, 1.2, 0.7), target: new THREE.Vector3(DEFAULT_LAYOUT.max485.x, 0.9, DEFAULT_LAYOUT.max485.z) },
@@ -572,6 +573,18 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
       refreshEspHeaders(parts.get("esp32"));
       if (layout.esp32) layout.esp32 = snapPoseToHoles("esp32", { ...layout.esp32, x: DEFAULT_LAYOUT.esp32.x, z: DEFAULT_LAYOUT.esp32.z });
       applyLayout();
+    },
+    frameBench() {
+      const distance = camera.position.distanceTo(controls.target);
+      if (distance < 1.7) return;
+      const preset = PRESETS.lab;
+      tween = {
+        t: 0,
+        fromPos: camera.position.clone(),
+        toPos: preset.pos.clone(),
+        fromTarget: controls.target.clone(),
+        toTarget: preset.target.clone(),
+      };
     },
     setPreset(name) {
       const preset = PRESETS[name] ?? PRESETS.lab;

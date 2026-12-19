@@ -336,16 +336,53 @@
 
 .sim-shell.is-expanded {
   position: fixed;
-  inset: 2vh 2vw;
+  inset: 0.5rem;
   z-index: 40;
   display: flex;
   flex-direction: column;
-  width: 96vw;
-  height: 96vh;
-  padding: 0.55rem;
+  width: calc(100vw - 1rem);
+  height: calc(100vh - 1rem);
+  padding: 0.35rem;
   background: var(--paper);
   border: 1px solid var(--line);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
+}
+
+.sim-shell.is-expanded .sim-menu {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 0.28rem;
+  margin-bottom: 0.25rem;
+  min-height: 2.15rem;
+  max-height: 2.6rem;
+}
+
+.sim-shell.is-expanded .sim-menu .guide-btn {
+  min-height: 1.85rem;
+  padding: 0.15rem 0.45rem;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.sim-shell.is-expanded .sim-pill {
+  max-width: 12rem;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.sim-shell.is-expanded .sim-wire-palette,
+.sim-shell.is-expanded .sim-replace,
+.sim-shell.is-expanded .sim-coach-drawer {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 10;
+  max-width: min(26rem, 92vw);
+  max-height: calc(100% - 1rem);
+  overflow-y: auto;
+  margin: 0;
+  background: color-mix(in srgb, var(--paper) 92%, transparent);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
 }
 
 .sim-shell.is-expanded .sim-help,
@@ -355,9 +392,11 @@
 }
 
 .sim-shell.is-expanded .sim-stage {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
+  margin-top: 0;
 }
 
 .sim-shell.is-expanded .sim-canvas {
@@ -367,10 +406,6 @@
   min-height: 0;
 }
 
-.sim-shell.is-expanded .sim-pill {
-  max-width: 28rem;
-  white-space: normal;
-}
 
 body.lab-expanded {
   overflow: hidden;

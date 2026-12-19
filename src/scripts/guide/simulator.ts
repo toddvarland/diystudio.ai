@@ -171,6 +171,15 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
         <button type="button" class="guide-btn ghost" data-coach-drawer>Step / Coach</button>
         <span class="sim-pill" data-pill>Bench idle</span>
       </div>
+      <div class="sim-toolbar">
+        <div class="sim-parts" role="group" aria-label="Parts tray"></div>
+        <div class="sim-actions">
+          <button type="button" class="guide-btn ghost" data-live>Mark AC live</button>
+        </div>
+      </div>
+      <p class="sim-help">Orbit with drag, zoom with scroll. Use Add Wiring to snap jumpers. Esc exits expanded view.</p>
+      <div class="sim-stage">
+        <canvas class="sim-canvas" data-canvas></canvas>
       <div class="sim-wire-palette" data-wire-palette hidden>
         <p>Wiring mode: click two pins in 3D, or add a prepared jumper set.</p>
         <div class="sim-wire-actions" data-wire-actions></div>
@@ -210,15 +219,6 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
         <div class="sim-replace-result" data-replace-result hidden></div>
       </div>
       <div class="sim-coach-drawer" data-coach-panel hidden></div>
-      <div class="sim-toolbar">
-        <div class="sim-parts" role="group" aria-label="Parts tray"></div>
-        <div class="sim-actions">
-          <button type="button" class="guide-btn ghost" data-live>Mark AC live</button>
-        </div>
-      </div>
-      <p class="sim-help">Orbit with drag, zoom with scroll. Use Add Wiring to snap jumpers. Esc exits expanded view.</p>
-      <div class="sim-stage">
-        <canvas class="sim-canvas" data-canvas></canvas>
         <div class="sim-tooltip" data-tooltip hidden></div>
         <p class="sim-fallback" data-fallback hidden>This browser has no WebGL, so the 3D lab cannot start. Use the HUD pin buttons below to keep wiring.</p>
         <div class="sim-fallback-pins" data-fallback-pins hidden></div>
@@ -377,7 +377,11 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     shell.classList.toggle("is-expanded", expanded);
     document.body.classList.toggle("lab-expanded", expanded);
     expandBtn.textContent = expanded ? "Exit Full View" : "Expand Lab";
-    requestAnimationFrame(() => lab?.resize());
+    requestAnimationFrame(() => {
+      lab?.resize();
+      if (expanded) lab?.frameBench();
+      requestAnimationFrame(() => lab?.resize());
+    });
   }
 
   function setWiringMode(next: boolean) {

@@ -11,46 +11,50 @@ const { title, summary, url, thumbnail, goal, kind } = project.data;
 const isExample = kind === "example";
 const host = url ? hostFromUrl(url) : "";
 const monogram = title.trim().charAt(0).toUpperCase();
+const guideHref = `/guide-prototype/?project=${project.id}`;
 ---
 
-{
-  url ? (
-    <a class="card" href={url}>
-      <span class="card-top">
-        {thumbnail ? (
-          <img class="thumb" src={thumbnail} alt="" width="28" height="28" />
-        ) : (
-          <span class="monogram" aria-hidden="true">
-            {monogram}
-          </span>
-        )}
-        {isExample && <span class="badge">Example</span>}
-      </span>
-      <h2 class="card-title">{title}</h2>
-      <span class="card-summary">{summary}</span>
-      <span class="card-foot">
-        <span class="goal">{goalLabel[goal]}</span>
-        <span class="host">{host}</span>
-      </span>
-    </a>
-  ) : (
-    <article class="card is-placeholder">
-      <div class="card-top">
-        {thumbnail ? (
-          <img class="thumb" src={thumbnail} alt="" width="28" height="28" />
-        ) : (
-          <span class="monogram" aria-hidden="true">
-            {monogram}
-          </span>
-        )}
-        <span class="badge">Example</span>
+<article class:list={["card", { "is-placeholder": !url }]}>
+  {
+    url ? (
+      <a class="card-link" href={url}>
+        <span class="card-top">
+          {thumbnail ? (
+            <img class="thumb" src={thumbnail} alt="" width="28" height="28" />
+          ) : (
+            <span class="monogram" aria-hidden="true">
+              {monogram}
+            </span>
+          )}
+          {isExample && <span class="badge">Example</span>}
+        </span>
+        <h2 class="card-title">{title}</h2>
+        <span class="card-summary">{summary}</span>
+        <span class="card-foot">
+          <span class="goal">{goalLabel[goal]}</span>
+          <span class="host">{host}</span>
+        </span>
+      </a>
+    ) : (
+      <div class="card-link">
+        <div class="card-top">
+          {thumbnail ? (
+            <img class="thumb" src={thumbnail} alt="" width="28" height="28" />
+          ) : (
+            <span class="monogram" aria-hidden="true">
+              {monogram}
+            </span>
+          )}
+          <span class="badge">Example</span>
+        </div>
+        <h2 class="card-title">{title}</h2>
+        <p class="card-summary">{summary}</p>
+        <p class="card-foot">
+          <span class="goal">{goalLabel[goal]}</span>
+          <span class="host">No source link</span>
+        </p>
       </div>
-      <h2 class="card-title">{title}</h2>
-      <p class="card-summary">{summary}</p>
-      <p class="card-foot">
-        <span class="goal">{goalLabel[goal]}</span>
-        <span class="host">No source link</span>
-      </p>
-    </article>
-  )
-}
+    )
+  }
+  <a class="card-guide" href={guideHref}>Start AI Guide</a>
+</article>

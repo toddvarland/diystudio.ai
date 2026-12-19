@@ -95,16 +95,16 @@ export const STEPS = [
 
 export const GATE_IDS = ["understand-hvac-mains", "bench-usb-only", "ac-isolated"] as const;
 
-export function stepIndex(stepId: string): number {
-  return STEPS.findIndex((step) => step.id === stepId);
+export function stepIndex(stepId: string, steps = STEPS): number {
+  return steps.findIndex((step) => step.id === stepId);
 }
 
-export function nextStepId(stepId: string): string | null {
-  const index = stepIndex(stepId);
-  if (index < 0 || index >= STEPS.length - 1) return null;
-  return STEPS[index + 1].id;
+export function nextStepId(stepId: string, steps = STEPS): string | null {
+  const index = stepIndex(stepId, steps);
+  if (index < 0 || index >= steps.length - 1) return null;
+  return steps[index + 1].id;
 }
 
-export function stepById(stepId: string) {
-  return STEPS.find((step) => step.id === stepId) ?? STEPS[0];
+export function stepById(stepId: string, steps = STEPS) {
+  return steps.find((step) => step.id === stepId) ?? steps[0];
 }

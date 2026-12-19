@@ -1,6 +1,6 @@
 import { SCHEMA_STATEMENTS } from "./schema";
 import type { CircuitState, GameState, SessionRow } from "./types";
-import { PROJECT_SLUG } from "./project";
+import { DEFAULT_PROJECT, resolveProject } from "./catalog";
 
 const STARTING_CREDITS = 100;
 
@@ -14,35 +14,38 @@ export function emptyCircuit(): CircuitState {
   return { placed: [], wires: [], usbPowered: false, acMarkedLive: false };
 }
 
-export function emptyGameState(sessionId: string, credits = STARTING_CREDITS): GameState {
+export function emptyGameState(sessionId: string, credits = STARTING_CREDITS, projectSlug = DEFAULT_PROJECT): GameState {
+  const project = resolveProject(projectSlug);
   return {
     sessionId,
-    projectSlug: PROJECT_SLUG,
-    phase: "preflight",
-    stepId: "preflight",
+    projectSlug: project.slug,
+    phase: "intake",
+    stepId: "intake",
     skill: "first-build",
     credits,
     confirmedGates: [],
     circuit: emptyCircuit(),
     mistakes: [],
     ledLit: false,
+    intake: {},
+    scienceUnlocked: false,
   };
 }
 
-export async function createSession(db: D1Database, skill = "first-build"): Promise<GameState> {
+export async function createSession(db: D1Database, skill = "first-build", projectSlug = DEFAULT_PROJECT): Promise<GameState> {
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
-  const state = emptyGameState(id);
+  const state = emptyGameState(id, STARTING_CREDITS, projectSlug);
   state.skill = skill;
   await db
     .prepare(
       `INSERT INTO sessions (id, project_slug, phase, step_id, skill, credits, game_state, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .bind(id, PROJECT_SLUG, state.phase, state.stepId, skill, STARTING_CREDITS, JSON.stringify(state), now, now)
+    .bind(id, state.projectSlug, state.phase, state.stepId, skill, STARTING_CREDITS, JSON.stringify(state), now, now)
     .run();
   await appendLedger(db, id, "grant", STARTING_CREDITS, STARTING_CREDITS, "local prototype starting balance");
-  await recordEvent(db, id, "session-created", { skill });
+  await recordEvent(db, id, "session-created", { skill, projectSlug: state.projectSlug });
   return state;
 }
 

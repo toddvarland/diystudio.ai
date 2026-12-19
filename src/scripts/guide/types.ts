@@ -1,4 +1,5 @@
 export type Phase =
+  | "intake"
   | "preflight"
   | "safety"
   | "bom"
@@ -32,7 +33,20 @@ export interface GameState {
   circuit: CircuitState;
   mistakes: string[];
   ledLit: boolean;
+  intake: Record<string, string>;
+  scienceUnlocked: boolean;
   lastEvent?: { type: string; at: string; detail?: Record<string, unknown> };
+}
+
+export interface GuideProject {
+  slug: string;
+  title: string;
+  summary: string;
+  hardware: string;
+  tags: string[];
+  maker?: string;
+  sourceUrl?: string;
+  hasBenchSimulator: boolean;
 }
 
 export interface StepDef {

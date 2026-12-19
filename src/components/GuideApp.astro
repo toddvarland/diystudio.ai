@@ -6,10 +6,9 @@ import "../styles/guide.css";
   <div class="guide-wrap">
     <header class="guide-hero">
       <h1>Guide prototype</h1>
-      <p>
-        Local-first dry-run of the ESPHome Midea XYE bench: ESP32, LED, resistor, and
-        MAX485. The simulator runs in this browser. The coach, safety gates, credits,
-        science, and quiz run on a local Wrangler Worker. No cloud account is required.
+      <p data-hero>
+        Start from a project card. The AI Guide asks what you want to do, then opens a
+        workspace for that card. No cloud account is required.
       </p>
     </header>
 
@@ -22,11 +21,23 @@ import "../styles/guide.css";
       </div>
       <div class="guide-row">
         <button type="button" class="guide-btn ghost" data-topup>Top up mock credits</button>
-        <button type="button" class="guide-btn" data-start>Ask the coach</button>
+        <a class="guide-btn ghost" href="/">Back to projects</a>
       </div>
     </div>
 
-    <div class="guide-layout">
+    <section class="guide-card intake-card" data-intake>
+      <h2 data-intake-title>AI Guide intake</h2>
+      <p data-intake-greeting></p>
+      <p class="intake-meta" data-intake-meta></p>
+      <div data-intake-question></div>
+      <div class="guide-row" data-intake-chips></div>
+      <input class="coach-input" data-intake-input placeholder="Or type your own answer" />
+      <div class="guide-actions">
+        <button type="button" class="guide-btn" data-intake-send>Use this answer</button>
+      </div>
+    </section>
+
+    <div class="guide-layout" data-workspace hidden>
       <aside class="guide-card">
         <h2>Steps</h2>
         <ol class="step-list" data-steps></ol>
@@ -35,6 +46,7 @@ import "../styles/guide.css";
       <section class="guide-card">
         <h2 data-step-title>Pre-flight</h2>
         <p data-step-instruction></p>
+        <p class="sim-note" data-sim-note hidden></p>
         <ul class="gate-list" data-gates></ul>
         <div data-sim></div>
         <div class="guide-actions">

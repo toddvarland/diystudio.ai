@@ -7,29 +7,18 @@ import {
   createSession,
   explainScience,
   health,
+  loadIntake,
   loadQuiz,
   refreshSession,
   sendEvent,
   setPhase,
+  submitIntake,
   topUp,
 } from "./api";
-import { mountSimulator } from "./simulator";
-import type { GameState, StepDef } from "./types";
+import { mountSimulator, type SimulatorHandle } from "./simulator";
+import type { GameState, GuideProject, StepDef } from "./types";
 
-const GATES = [
-  {
-    id: "understand-hvac-mains",
-    label: "I understand the indoor unit has mains voltage and this dry-run stays on the bench until isolation is confirmed.",
-  },
-  {
-    id: "bench-usb-only",
-    label: "I will power the ESP32 from USB only during bench wiring.",
-  },
-  {
-    id: "ac-isolated",
-    label: "The air conditioner is unplugged or its breaker is off, and the indoor unit is dark.",
-  },
-];
+const DEFAULT_PROJECT = "esphome-midea-xye";
 
 export async function bootGuide() {
   const root = document.querySelector("[data-guide]") as HTMLElement | null;
@@ -39,9 +28,19 @@ export async function bootGuide() {
     offline: root.querySelector("[data-offline]") as HTMLElement,
     credits: root.querySelector("[data-credits]") as HTMLElement,
     coachMode: root.querySelector("[data-coach-mode]") as HTMLElement,
+    hero: root.querySelector("[data-hero]") as HTMLElement,
+    intake: root.querySelector("[data-intake]") as HTMLElement,
+    intakeTitle: root.querySelector("[data-intake-title]") as HTMLElement,
+    intakeGreeting: root.querySelector("[data-intake-greeting]") as HTMLElement,
+    intakeMeta: root.querySelector("[data-intake-meta]") as HTMLElement,
+    intakeQuestion: root.querySelector("[data-intake-question]") as HTMLElement,
+    intakeChips: root.querySelector("[data-intake-chips]") as HTMLElement,
+    intakeInput: root.querySelector("[data-intake-input]") as HTMLInputElement,
+    workspace: root.querySelector("[data-workspace]") as HTMLElement,
     steps: root.querySelector("[data-steps]") as HTMLElement,
     title: root.querySelector("[data-step-title]") as HTMLElement,
     instruction: root.querySelector("[data-step-instruction]") as HTMLElement,
+    simNote: root.querySelector("[data-sim-note]") as HTMLElement,
     gates: root.querySelector("[data-gates]") as HTMLElement,
     coach: root.querySelector("[data-coach]") as HTMLElement,
     events: root.querySelector("[data-events]") as HTMLElement,
@@ -49,14 +48,21 @@ export async function bootGuide() {
     quiz: root.querySelector("[data-quiz]") as HTMLElement,
     message: root.querySelector("[data-message]") as HTMLInputElement,
     status: root.querySelector("[data-flow-status]") as HTMLElement,
+    sim: root.querySelector("[data-sim]") as HTMLElement,
   };
 
+  const requested = new URLSearchParams(window.location.search).get("project") || DEFAULT_PROJECT;
   let state: GameState | null = null;
   let steps: StepDef[] = [];
+  let gates: { id: string; label: string }[] = [];
+  let project: GuideProject | null = null;
+  let greeting = "";
+  let questions: { id: string; prompt: string; chips: string[] }[] = [];
+  let questionIndex = 0;
+  const answers: Record<string, string> = {};
   let coachBusy = false;
+  let simulator: SimulatorHandle | null = null;
   const eventLines: string[] = [];
-
-  const simulator = mountSimulator(root.querySelector("[data-sim]") as HTMLElement);
 
   try {
     const ping = await health();
@@ -69,12 +75,108 @@ export async function bootGuide() {
     return;
   }
 
-  const started = await createSession("first-build");
+  const intake = await loadIntake(requested);
+  project = intake.project;
+  greeting = intake.greeting;
+  questions = intake.questions;
+  const started = await createSession("first-build", project.slug);
   state = started.state;
   steps = started.steps;
-  render();
+  gates = started.gates;
+  els.hero.textContent = `${project.title}: ${project.summary} Hardware context: ${project.hardware}`;
+  renderIntake(intake.greeting);
+  els.coach.textContent = intake.greeting;
 
-  simulator.onChange(async (circuit, report, eventType) => {
+  root.querySelector("[data-intake-send]")?.addEventListener("click", () => {
+    void answerIntake(els.intakeInput.value);
+  });
+  root.querySelector("[data-done]")?.addEventListener("click", onAdvance);
+  root.querySelector("[data-why]")?.addEventListener("click", () => coach("", "why"));
+  root.querySelector("[data-stuck]")?.addEventListener("click", () => coach(els.message.value, "stuck"));
+  root.querySelector("[data-ask]")?.addEventListener("click", () => coach(els.message.value, "coach"));
+  root.querySelector("[data-topup]")?.addEventListener("click", async () => {
+    if (!state) return;
+    const result = await topUp(state.sessionId);
+    state = result.state;
+    renderCredits();
+  });
+  root.querySelector("[data-science-open]")?.addEventListener("click", () => {
+    if (!canOpenLearning()) {
+      els.status.textContent = "Finish the guided workspace, or choose Learn the underlying science at intake.";
+      return;
+    }
+    void openScience();
+  });
+  root.querySelector("[data-quiz-open]")?.addEventListener("click", () => {
+    if (!canOpenLearning()) {
+      els.status.textContent = "Finish the guided workspace before Quiz Me.";
+      return;
+    }
+    void openQuiz();
+  });
+
+  function renderIntake(greeting: string) {
+    if (!project) return;
+    els.intake.hidden = false;
+    els.workspace.hidden = true;
+    els.intakeTitle.textContent = project.title;
+    els.intakeGreeting.textContent = greeting;
+    els.intakeMeta.textContent = `${project.hardware} Tags: ${project.tags.join(", ")}.`;
+    const question = questions[questionIndex];
+    els.intakeQuestion.innerHTML = `<p><strong>${question.prompt}</strong></p><p>Question ${questionIndex + 1} of ${questions.length}</p>`;
+    els.intakeChips.innerHTML = "";
+    for (const chip of question.chips) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "guide-btn ghost";
+      button.textContent = chip;
+      button.addEventListener("click", () => {
+        void answerIntake(chip);
+      });
+      els.intakeChips.append(button);
+    }
+    els.intakeInput.value = "";
+  }
+
+  async function answerIntake(raw: string) {
+    const value = raw.trim();
+    if (!value || !state) return;
+    const question = questions[questionIndex];
+    answers[question.id] = value;
+    questionIndex += 1;
+    if (questionIndex < questions.length) {
+      renderIntake(`${greeting} You said: ${value}`);
+      return;
+    }
+    const result = await submitIntake(state.sessionId, answers);
+    state = result.state;
+    steps = result.steps;
+    gates = result.gates;
+    project = result.project;
+    els.intake.hidden = true;
+    els.workspace.hidden = false;
+    if (project.hasBenchSimulator) {
+      simulator = mountSimulator(els.sim);
+      simulator.onChange(onCircuitChange);
+    } else {
+      els.sim.innerHTML = "";
+      els.simNote.hidden = false;
+      els.simNote.innerHTML = `The full bench dry-run simulator is currently built for <a href="/guide-prototype/?project=esphome-midea-xye">ESPHome Midea XYE</a>. This card uses a guided plan, safety gates, coach, science, and quiz.`;
+    }
+    render();
+    els.coach.textContent = `Goal: ${answers.outcome}. Readiness: ${answers.readiness}. Start path: ${answers.path}. ${
+      project.hasBenchSimulator
+        ? "The bench workspace is ready. Start with the current step."
+        : "This card uses a guided plan. The full bench simulator is currently built for ESPHome Midea XYE."
+    }`;
+    if (state.scienceUnlocked) void openScience();
+  }
+
+  async function onCircuitChange(
+    circuit: GameState["circuit"],
+    report: { faults: string[] },
+    eventType: string,
+  ) {
     if (!state) return;
     const payload = {
       type: eventType,
@@ -94,36 +196,7 @@ export async function bootGuide() {
     } catch (error) {
       els.status.textContent = error instanceof Error ? error.message : "Could not save the bench event.";
     }
-  });
-
-  root.querySelector("[data-start]")?.addEventListener("click", async () => {
-    if (!state) return;
-    await coach("Let's start the bench dry-run.", "coach");
-  });
-  root.querySelector("[data-done]")?.addEventListener("click", onAdvance);
-  root.querySelector("[data-why]")?.addEventListener("click", () => coach("", "why"));
-  root.querySelector("[data-stuck]")?.addEventListener("click", () => coach(els.message.value, "stuck"));
-  root.querySelector("[data-ask]")?.addEventListener("click", () => coach(els.message.value, "coach"));
-  root.querySelector("[data-topup]")?.addEventListener("click", async () => {
-    if (!state) return;
-    const result = await topUp(state.sessionId);
-    state = result.state;
-    renderCredits();
-  });
-  root.querySelector("[data-science-open]")?.addEventListener("click", () => {
-    if (!state || !["complete", "science", "quiz", "wrapup"].includes(state.phase)) {
-      els.status.textContent = "Finish the bench dry-run before Explain the Science.";
-      return;
-    }
-    openScience();
-  });
-  root.querySelector("[data-quiz-open]")?.addEventListener("click", () => {
-    if (!state || !["complete", "science", "quiz", "wrapup"].includes(state.phase)) {
-      els.status.textContent = "Finish the bench dry-run before Quiz Me.";
-      return;
-    }
-    openQuiz();
-  });
+  }
 
   async function onAdvance() {
     if (!state) return;
@@ -165,12 +238,17 @@ export async function bootGuide() {
     }
   }
 
+  function canOpenLearning() {
+    return Boolean(state && (state.scienceUnlocked || ["complete", "science", "quiz", "wrapup"].includes(state.phase)));
+  }
+
   async function openScience() {
     if (!state) return;
     await setPhase(state.sessionId, "science");
     els.science.hidden = false;
-    const data = await explainScience("led-current", "plain");
-    renderScience(data.topics, "led-current", "plain", data.explanation);
+    const first = project?.hasBenchSimulator ? "led-current" : "";
+    const data = await explainScience(first, "plain", state.sessionId);
+    renderScience(data.topics, data.topics[0]?.id || first, "plain", data.explanation);
   }
 
   function renderScience(
@@ -181,7 +259,7 @@ export async function bootGuide() {
   ) {
     els.science.innerHTML = `
       <h2>Explain the Science</h2>
-      <p>Optional. Starts from the bench you just built. Plain English stays free.</p>
+      <p>Optional. Tailored to ${project?.title ?? "this card"}. Plain English stays free.</p>
       <div class="guide-row" data-topics></div>
       <div class="science-depths">
         <button type="button" class="guide-btn ghost" data-depth="plain">Plain English</button>
@@ -199,7 +277,7 @@ export async function bootGuide() {
       button.className = "guide-btn ghost";
       button.textContent = item.title;
       button.addEventListener("click", async () => {
-        const next = await explainScience(item.id, depth);
+        const next = await explainScience(item.id, depth, state!.sessionId);
         renderScience(topics, item.id, depth, next.explanation);
       });
       topicRow.append(button);
@@ -207,20 +285,20 @@ export async function bootGuide() {
     els.science.querySelectorAll("[data-depth]").forEach((button) => {
       button.addEventListener("click", async () => {
         const nextDepth = (button as HTMLElement).dataset.depth || "plain";
-        const next = await explainScience(topic, nextDepth);
+        const next = await explainScience(topic, nextDepth, state!.sessionId);
         renderScience(topics, topic, nextDepth, next.explanation);
       });
     });
   }
 
   async function openQuiz() {
-    if (!state) return;
+    if (!state || !project) return;
     await setPhase(state.sessionId, "quiz");
     els.quiz.hidden = false;
-    const { questions } = await loadQuiz();
+    const { questions: quizQuestions } = await loadQuiz(project.slug);
     const solved = new Set<string>();
-    els.quiz.innerHTML = `<h2>Quiz Me</h2><p>Retrieval check from this build. Wrong answers get a hint and a retry.</p>`;
-    for (const question of questions) {
+    els.quiz.innerHTML = `<h2>Quiz Me</h2><p>Retrieval check for ${project.title}. Wrong answers get a hint and a retry.</p>`;
+    for (const question of quizQuestions) {
       const item = document.createElement("div");
       item.className = "quiz-item";
       item.innerHTML = `<p><strong>${question.safety ? "Safety · " : ""}${question.prompt}</strong></p>`;
@@ -272,7 +350,7 @@ export async function bootGuide() {
     finish.className = "guide-btn";
     finish.textContent = "Save quiz score";
     finish.addEventListener("click", async () => {
-      const result = await completeQuiz(state!.sessionId, solved.size, questions.length);
+      const result = await completeQuiz(state!.sessionId, solved.size, quizQuestions.length);
       els.status.textContent = `Quiz saved: ${result.mastery.score} / ${result.mastery.total}`;
     });
     els.quiz.append(finish);
@@ -294,7 +372,7 @@ export async function bootGuide() {
     const needed = current.requiredGates;
     els.gates.innerHTML = needed
       .map((id) => {
-        const gate = GATES.find((item) => item.id === id);
+        const gate = gates.find((item) => item.id === id);
         const checked = state!.confirmedGates.includes(id) ? "checked" : "";
         return `<li><label><input type="checkbox" data-gate="${id}" ${checked} ${checked ? "disabled" : ""} /> ${gate?.label ?? id}</label></li>`;
       })
@@ -305,17 +383,18 @@ export async function bootGuide() {
         if (!target.checked || !state) return;
         const result = await confirmGate(state.sessionId, target.dataset.gate || "");
         state = result.state;
-        simulator.setLockedHvac(!state.confirmedGates.includes("ac-isolated"));
+        simulator?.setLockedHvac(!state.confirmedGates.includes("ac-isolated"));
         els.status.textContent = "Safety gate recorded.";
         render();
       });
     });
-    simulator.setCircuit(state.circuit);
-    simulator.setLockedHvac(!state.confirmedGates.includes("ac-isolated"));
+    if (simulator) {
+      simulator.setCircuit(state.circuit);
+      simulator.setLockedHvac(!state.confirmedGates.includes("ac-isolated"));
+    }
     renderCredits();
-    if (["complete", "science", "quiz", "wrapup"].includes(state.phase)) {
+    if (canOpenLearning()) {
       els.science.hidden = false;
-      els.quiz.hidden = false;
     }
   }
 

@@ -1,4 +1,4 @@
-import { SCIENCE } from "./science";
+import { resolveProject } from "./catalog";
 import { stepById } from "./project";
 import type { Depth, Env, GameState } from "./types";
 
@@ -15,35 +15,55 @@ export function coachCost(mode: CoachMode): number {
   return mode === "mock" ? 1 : 2;
 }
 
-const STABLE_PREFIX = `You are the DIY Studio AI Guide for a local prototype of ESPHome Midea XYE.
-You coach one bench step at a time. You never override safety gates.
-You never invent a different pinout than the session's labeled example map.
-You never tell the user to work on a live indoor unit.
+function stablePrefix(state: GameState): string {
+  const project = resolveProject(state.projectSlug);
+  return `You are the DIY Studio AI Guide for ${project.title}.
+Card summary: ${project.summary}
+Hardware context: ${project.hardware}
+Tags: ${project.tags.join(", ")}
+Source: ${project.sourceUrl}
+You coach one step at a time. You never override safety gates.
+You never invent pinouts or mains wiring.
 If a safety gate is open, remind the user to complete the checkbox; do not mark it done.
-Keep answers short, concrete, and honest. If wiring is wrong, say so plainly.
-Project source: https://github.com/HomeOps/ESPHome-Midea-XYE
-The HomeOps README specifies UART TX/RX at 4800 baud and does not lock GPIO numbers.
-This dry-run example map is ESP32 GPIO2 LED, GPIO16 RX to RO, GPIO17 TX to DI, GPIO4 to DE+RE, 3.3 V to MAX485 VCC.`;
+Keep answers short, concrete, and honest.
+Intake answers: ${JSON.stringify(state.intake ?? {})}
+${project.hasBenchSimulator ? "This session can use the ESPHome Midea XYE bench dry-run. Example map: ESP32 GPIO2 LED, GPIO16 RX to RO, GPIO17 TX to DI, GPIO4 to DE+RE, 3.3 V to MAX485 VCC." : "The full bench simulator is currently built for ESPHome Midea XYE. Guide this card with its own plan, safety gates, science, and quiz."}`;
+}
 
 export function mockCoach(state: GameState, userText: string, intent: string): string {
-  const step = stepById(state.stepId);
+  const project = resolveProject(state.projectSlug);
+  const step = stepById(state.stepId, project.steps);
   const mistakes = state.mistakes;
   const asked = userText.trim();
 
+  if (state.phase === "intake" || intent === "intake") {
+    return `${project.greeting} ${project.questions[0].prompt} You can tap a suggested reply or type your own.`;
+  }
+
   if (intent === "why") {
-    const topic = topicForStep(state.stepId);
-    return SCIENCE[topic].plain;
+    const topic = topicForStep(state.stepId, project.slug);
+    return project.science[topic]?.plain ?? Object.values(project.science)[0]?.plain ?? project.greeting;
+  }
+
+  if (!project.hasBenchSimulator) {
+    if (intent === "stuck") {
+      return `You are on "${step.title}" for ${project.title}. ${step.instruction} If a safety checkbox is still open, complete it yourself.`;
+    }
+    if (asked) {
+      return `On ${project.title}, step "${step.title}": ${step.instruction} You asked: "${asked}". Stay with this card's sources: ${project.sourceUrl}`;
+    }
+    return `Current step for ${project.title}: ${step.title}. ${step.instruction}`;
   }
 
   const lower = asked.toLowerCase();
-  if (lower.includes("resistor") || lower.includes("ohm")) return SCIENCE["led-current"].plain;
+  if (lower.includes("resistor") || lower.includes("ohm")) return project.science["led-current"].plain;
   if (lower.includes("polarity") || lower.includes("reversed") || lower.includes("backwards")) {
-    return SCIENCE["led-polarity"].plain;
+    return project.science["led-polarity"].plain;
   }
-  if (lower.includes("5 v") || lower.includes("5v") || lower.includes("3.3")) return SCIENCE["logic-levels"].plain;
-  if (lower.includes("tx") || lower.includes("rx") || lower.includes("uart")) return SCIENCE["uart-crossover"].plain;
+  if (lower.includes("5 v") || lower.includes("5v") || lower.includes("3.3")) return project.science["logic-levels"].plain;
+  if (lower.includes("tx") || lower.includes("rx") || lower.includes("uart")) return project.science["uart-crossover"].plain;
   if (lower.includes("xye") || lower.includes("unplug") || lower.includes("breaker")) {
-    return SCIENCE["hvac-isolation"].plain;
+    return project.science["hvac-isolation"].plain;
   }
 
   if (mistakes.includes("live-hvac")) {
@@ -89,7 +109,13 @@ export function mockCoach(state: GameState, userText: string, intent: string): s
   return `Current step: ${step.title}. ${step.instruction}`;
 }
 
-export function topicForStep(stepId: string): string {
+export function topicForStep(stepId: string, projectSlug = "esphome-midea-xye"): string {
+  if (projectSlug === "car-audio-diagnosis") {
+    return stepId === "confirm" ? "bearing-clue" : "sound-spectrum";
+  }
+  if (projectSlug === "lawnbreak") {
+    return stepId === "safety" || stepId === "inspect" ? "isolation" : "local-control";
+  }
   if (stepId === "wire-led" || stepId === "place-led") return "led-current";
   if (stepId === "power-led") return "led-polarity";
   if (stepId.includes("max485")) return stepId === "wire-max485" ? "uart-crossover" : "logic-levels";
@@ -102,17 +128,19 @@ export function topicForStep(stepId: string): string {
 
 export function buildPrompt(state: GameState, userText: string, intent: string, depth?: Depth) {
   const dynamic = {
+    projectSlug: state.projectSlug,
     stepId: state.stepId,
     phase: state.phase,
     mistakes: state.mistakes,
     confirmedGates: state.confirmedGates,
+    intake: state.intake,
     circuit: state.circuit,
     intent,
     depth: depth ?? null,
     userText,
   };
   return {
-    prefix: STABLE_PREFIX,
+    prefix: stablePrefix(state),
     user: `Session state JSON:\n${JSON.stringify(dynamic)}\nReply as the coach for this exact state.`,
   };
 }

@@ -3,6 +3,10 @@
   overflow-x: clip;
 }
 
+.guide-page [hidden] {
+  display: none !important;
+}
+
 .guide-wrap {
   width: min(92rem, calc(100% - 2rem));
   margin-inline: auto;
@@ -259,6 +263,19 @@
   padding: 0.8rem 1rem;
   border: 1px solid var(--copper);
   color: var(--copper-text);
+}
+
+.intake-card {
+  margin: 1rem 0;
+}
+
+.intake-meta,
+.sim-note {
+  color: var(--ink-soft);
+}
+
+.sim-note a {
+  font-weight: 650;
 }
 
 @media (max-width: 1100px) {

@@ -1,4 +1,4 @@
-import type { CircuitState, GameState, StepDef } from "./types";
+import type { CircuitState, GameState, GuideProject, StepDef } from "./types";
 
 export const API_BASE =
   (typeof window !== "undefined" && (window as Window & { DIYSTUDIO_GUIDE_API?: string }).DIYSTUDIO_GUIDE_API) ||
@@ -29,11 +29,36 @@ export async function health() {
   return request<{ ok: boolean; coach: string }>("/health");
 }
 
-export async function createSession(skill: string) {
-  return request<{ state: GameState; steps: StepDef[]; coach: string }>("/api/session", {
+export async function createSession(skill: string, projectSlug: string) {
+  return request<{
+    state: GameState;
+    steps: StepDef[];
+    gates: { id: string; label: string }[];
+    project: GuideProject;
+    coach: string;
+  }>("/api/session", {
     method: "POST",
-    body: JSON.stringify({ skill }),
+    body: JSON.stringify({ skill, projectSlug }),
   });
+}
+
+export async function loadIntake(projectSlug: string) {
+  return request<{
+    project: GuideProject;
+    greeting: string;
+    questions: { id: string; prompt: string; chips: string[] }[];
+    coach: string;
+  }>(`/api/intake?project=${encodeURIComponent(projectSlug)}`);
+}
+
+export async function submitIntake(sessionId: string, answers: Record<string, string>) {
+  return request<{ state: GameState; steps: StepDef[]; gates: { id: string; label: string }[]; project: GuideProject }>(
+    `/api/session/${sessionId}/intake`,
+    {
+      method: "POST",
+      body: JSON.stringify({ answers }),
+    },
+  );
 }
 
 export async function sendEvent(sessionId: string, type: string, circuit: CircuitState, detail?: Record<string, unknown>) {
@@ -112,17 +137,17 @@ export async function askCoach(
   }
 }
 
-export async function explainScience(topic: string, depth: string) {
+export async function explainScience(topic: string, depth: string, sessionId: string) {
   return request<{
     topics: { id: string; title: string }[];
     explanation: { title: string; prediction: string; hint: string; text: string; depth: string };
   }>("/api/science", {
     method: "POST",
-    body: JSON.stringify({ topic, depth }),
+    body: JSON.stringify({ topic, depth, sessionId }),
   });
 }
 
-export async function loadQuiz() {
+export async function loadQuiz(projectSlug: string) {
   return request<{
     questions: {
       id: string;
@@ -132,7 +157,7 @@ export async function loadQuiz() {
       hint: string;
       safety?: boolean;
     }[];
-  }>("/api/quiz");
+  }>(`/api/quiz?project=${encodeURIComponent(projectSlug)}`);
 }
 
 export async function answerQuiz(sessionId: string, questionId: string, answer: string) {

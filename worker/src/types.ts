@@ -1,4 +1,5 @@
 export type Phase =
+  | "intake"
   | "preflight"
   | "safety"
   | "bom"
@@ -34,6 +35,8 @@ export interface GameState {
   circuit: CircuitState;
   mistakes: string[];
   ledLit: boolean;
+  intake: Record<string, string>;
+  scienceUnlocked: boolean;
   lastEvent?: GameEvent;
 }
 

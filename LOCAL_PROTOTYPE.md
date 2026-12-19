@@ -37,7 +37,9 @@ npm ci
 npx wrangler dev --ip 127.0.0.1 --port 8787
 ```
 
-Open http://localhost:4321/guide-prototype/
+Open http://localhost:4321/ and click **Start AI Guide** on a project card. That opens `/guide-prototype/?project=<slug>`. `/guide-prototype/` with no query defaults to ESPHome Midea XYE.
+
+The guide first asks three card-aware intake questions. After you answer, ESPHome Midea XYE opens the bench simulator. Other cards open a guided plan with safety gates, coach, science, and quiz.
 
 Wrangler creates a local D1/SQLite database automatically. The Worker also applies the schema on the first request. You start with 100 mock credits.
 
@@ -77,7 +79,7 @@ Restart `wrangler dev` after changing `.dev.vars`. Safety gates stay in Worker c
 
 ## Try the safety gates
 
-1. Start a session and press **Done** on Pre-flight.
+1. Click **Start AI Guide** on the ESPHome Midea XYE card, answer the three intake questions, then press **Done** on Pre-flight.
 2. Press **Done** again on the safety briefing without ticking the boxes. The Worker returns a blocked gate. The coach cannot skip it.
 3. Tick the two bench gates, then continue.
 4. Place parts and wire the LED. Skip the resistor or reverse the LED to see immediate feedback.

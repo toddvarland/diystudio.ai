@@ -15,10 +15,11 @@ import {
 } from "./db";
 import { evaluateCircuit, stepCircuitReady } from "./circuit";
 import { coachCost, coachMode, liveCoach, mockCoach, mockStream } from "./coach";
-import { GATE_IDS, nextStepId, STEPS, stepById } from "./project";
-import { QUIZ, grade } from "./quiz";
-import { explain, SCIENCE } from "./science";
-import type { CircuitState, Depth, Env, GameEvent, GameState, Phase } from "./types";
+import { allGateIds, CATALOG, pathStartStep, resolveProject } from "./catalog";
+import { nextStepId, stepById } from "./project";
+import { grade } from "./quiz";
+import type { Depth, Env, GameEvent, GameState, Phase } from "./types";
+import type { CircuitState } from "./types";
 
 const ALLOWED_ORIGINS = [
   "http://localhost:4321",
@@ -52,10 +53,47 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
     });
   }
 
+  if (url.pathname === "/api/projects" && request.method === "GET") {
+    return json({
+      projects: Object.values(CATALOG).map((project) => ({
+        slug: project.slug,
+        title: project.title,
+        summary: project.summary,
+        hardware: project.hardware,
+        tags: project.tags,
+        hasBenchSimulator: project.hasBenchSimulator,
+      })),
+    });
+  }
+
+  if (url.pathname === "/api/intake" && request.method === "GET") {
+    const project = resolveProject(url.searchParams.get("project"));
+    return json({
+      project: {
+        slug: project.slug,
+        title: project.title,
+        summary: project.summary,
+        hardware: project.hardware,
+        tags: project.tags,
+        maker: project.maker,
+        sourceUrl: project.sourceUrl,
+        hasBenchSimulator: project.hasBenchSimulator,
+      },
+      greeting: project.greeting,
+      questions: project.questions,
+      coach: coachMode(env),
+    });
+  }
+
   if (url.pathname === "/api/session" && request.method === "POST") {
     const body = await readJson(request);
-    const state = await createSession(env.DB, typeof body.skill === "string" ? body.skill : "first-build");
-    return json({ state, steps: STEPS, coach: coachMode(env) });
+    const project = resolveProject(typeof body.projectSlug === "string" ? body.projectSlug : null);
+    const state = await createSession(
+      env.DB,
+      typeof body.skill === "string" ? body.skill : "first-build",
+      project.slug,
+    );
+    return json({ state, steps: project.steps, gates: project.gates, project, coach: coachMode(env) });
   }
 
   const sessionMatch = url.pathname.match(/^\/api\/session\/([^/]+)(.*)$/);
@@ -67,13 +105,39 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
     const state = await hydrate(env.DB, row.game_state, sessionId);
 
     if (rest === "" && request.method === "GET") {
+      const project = resolveProject(state.projectSlug);
       return json({
         state,
-        steps: STEPS,
+        steps: project.steps,
+        gates: project.gates,
+        project,
         ledger: await listLedger(env.DB, sessionId),
         mastery: await getMastery(env.DB, sessionId),
         coach: coachMode(env),
       });
+    }
+
+    if (rest === "/intake" && request.method === "POST") {
+      const body = await readJson(request);
+      const answers = (body.answers ?? {}) as Record<string, string>;
+      const project = resolveProject(state.projectSlug);
+      state.intake = {
+        outcome: String(answers.outcome ?? ""),
+        readiness: String(answers.readiness ?? ""),
+        path: String(answers.path ?? ""),
+      };
+      if (!state.intake.outcome || !state.intake.readiness || !state.intake.path) {
+        return json({ error: "answer all three intake questions", state }, 400);
+      }
+      state.skill = state.intake.readiness;
+      state.scienceUnlocked = state.intake.path.toLowerCase().includes("science");
+      const startId = pathStartStep(project, state.intake.path);
+      const start = stepById(startId, project.steps);
+      state.stepId = start.id;
+      state.phase = start.phase;
+      await saveState(env.DB, state);
+      await recordEvent(env.DB, sessionId, "intake-complete", state.intake);
+      return json({ state, steps: project.steps, gates: project.gates, project });
     }
 
     if (rest === "/event" && request.method === "POST") {
@@ -84,7 +148,7 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
     if (rest === "/gate" && request.method === "POST") {
       const body = await readJson(request);
       const gateId = String(body.gateId ?? "");
-      if (!GATE_IDS.includes(gateId as (typeof GATE_IDS)[number])) {
+      if (!allGateIds().includes(gateId)) {
         return json({ error: "unknown gate" }, 400);
       }
       await confirmGate(env.DB, sessionId, gateId);
@@ -104,8 +168,12 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
       if (!["science", "quiz", "wrapup", "complete"].includes(phase)) {
         return json({ error: "unsupported phase" }, 400);
       }
-      if (!["complete", "science", "quiz", "wrapup"].includes(state.phase) && state.stepId !== "complete") {
-        return json({ error: "finish the bench dry-run before science or quiz", state }, 409);
+      if (
+        !state.scienceUnlocked &&
+        !["complete", "science", "quiz", "wrapup"].includes(state.phase) &&
+        state.stepId !== "complete"
+      ) {
+        return json({ error: "finish the guided workspace before science or quiz", state }, 409);
       }
       state.phase = phase;
       await saveState(env.DB, state);
@@ -120,25 +188,31 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
 
   if (url.pathname === "/api/science" && request.method === "POST") {
     const body = await readJson(request);
-    const topic = String(body.topic ?? "led-current");
+    const project = await projectFromBody(env.DB, body);
+    const topics = project.science;
+    const topic = String(body.topic ?? Object.keys(topics)[0] ?? "led-current");
     const depth = (["plain", "practical", "deep"].includes(String(body.depth)) ? body.depth : "plain") as Depth;
+    const entry = topics[topic] ?? Object.values(topics)[0];
     return json({
-      topics: Object.entries(SCIENCE).map(([id, value]) => ({ id, title: value.title })),
-      explanation: explain(topic, depth),
+      topics: Object.entries(topics).map(([id, value]) => ({ id, title: value.title })),
+      explanation: { topic, title: entry.title, prediction: entry.prediction, hint: entry.hint, depth, text: entry[depth] },
       freeCore: depth === "plain",
     });
   }
 
   if (url.pathname === "/api/quiz" && request.method === "GET") {
+    const project = resolveProject(url.searchParams.get("project"));
     return json({
-      questions: QUIZ.map(({ answer, accept, ...rest }) => rest),
+      questions: project.quiz.map(({ answer, accept, ...rest }) => rest),
     });
   }
 
   if (url.pathname === "/api/quiz/answer" && request.method === "POST") {
     const body = await readJson(request);
     const sessionId = String(body.sessionId ?? "");
-    const question = QUIZ.find((item) => item.id === body.questionId);
+    const sessionRow = await getSession(env.DB, String(body.sessionId ?? ""));
+    const quizProject = resolveProject(sessionRow ? (JSON.parse(sessionRow.game_state) as GameState).projectSlug : null);
+    const question = quizProject.quiz.find((item) => item.id === body.questionId);
     if (!question) return json({ error: "unknown question" }, 400);
     const row = await getSession(env.DB, sessionId);
     if (!row) return json({ error: "session not found" }, 404);
@@ -156,7 +230,7 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
     const body = await readJson(request);
     const sessionId = String(body.sessionId ?? "");
     const score = Number(body.score ?? 0);
-    const total = Number(body.total ?? QUIZ.length);
+    const total = Number(body.total ?? 5);
     await saveMastery(env.DB, sessionId, score, total);
     await recordEvent(env.DB, sessionId, "quiz-complete", { score, total });
     return json({ mastery: await getMastery(env.DB, sessionId) });
@@ -259,7 +333,16 @@ async function applyEvent(db: D1Database, state: GameState, body: Record<string,
 }
 
 async function advance(db: D1Database, state: GameState) {
-  const step = stepById(state.stepId);
+  if (state.phase === "intake") {
+    return {
+      ok: false,
+      blocked: "intake",
+      message: "Answer the intake questions before the workspace starts.",
+      state,
+    };
+  }
+  const project = resolveProject(state.projectSlug);
+  const step = stepById(state.stepId, project.steps);
   const missingGates = step.requiredGates.filter((gate) => !state.confirmedGates.includes(gate));
   if (missingGates.length > 0) {
     return {
@@ -274,7 +357,7 @@ async function advance(db: D1Database, state: GameState) {
   const report = evaluateCircuit(state.circuit);
   state.mistakes = report.mistakes;
   state.ledLit = report.ledLit;
-  if (!stepCircuitReady(state.stepId, state.circuit, report)) {
+  if (project.hasBenchSimulator && !stepCircuitReady(state.stepId, state.circuit, report)) {
     return {
       ok: false,
       blocked: "circuit",
@@ -284,7 +367,7 @@ async function advance(db: D1Database, state: GameState) {
     };
   }
 
-  if (state.stepId === "isolate-hvac" && state.circuit.acMarkedLive) {
+  if (project.hasBenchSimulator && state.stepId === "isolate-hvac" && state.circuit.acMarkedLive) {
     return {
       ok: false,
       blocked: "safety-gate",
@@ -294,13 +377,13 @@ async function advance(db: D1Database, state: GameState) {
     };
   }
 
-  const upcoming = nextStepId(state.stepId);
+  const upcoming = nextStepId(state.stepId, project.steps);
   if (!upcoming) {
     state.phase = "complete";
     await saveState(db, state);
     return { ok: true, state };
   }
-  const next = stepById(upcoming);
+  const next = stepById(upcoming, project.steps);
   state.stepId = next.id;
   state.phase = next.phase;
   await saveState(db, state);
@@ -312,7 +395,17 @@ async function hydrate(db: D1Database, raw: string, sessionId: string): Promise<
   const state = JSON.parse(raw) as GameState;
   state.confirmedGates = await confirmedGates(db, sessionId);
   state.credits = await ledgerBalance(db, sessionId);
+  state.intake = state.intake ?? {};
+  state.scienceUnlocked = Boolean(state.scienceUnlocked);
   return state;
+}
+
+async function projectFromBody(db: D1Database, body: Record<string, unknown>) {
+  if (typeof body.sessionId === "string") {
+    const row = await getSession(db, body.sessionId);
+    if (row) return resolveProject((JSON.parse(row.game_state) as GameState).projectSlug);
+  }
+  return resolveProject(typeof body.projectSlug === "string" ? body.projectSlug : null);
 }
 
 async function readJson(request: Request): Promise<Record<string, unknown>> {

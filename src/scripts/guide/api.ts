@@ -61,10 +61,23 @@ export async function submitIntake(sessionId: string, answers: Record<string, st
   );
 }
 
-export async function sendEvent(sessionId: string, type: string, circuit: CircuitState, detail?: Record<string, unknown>) {
+export async function sendEvent(
+  sessionId: string,
+  type: string,
+  circuit: CircuitState,
+  detail?: Record<string, unknown>,
+  components?: Record<string, unknown>,
+) {
   return request<{ state: GameState }>(`/api/session/${sessionId}/event`, {
     method: "POST",
-    body: JSON.stringify({ event: { type, at: new Date().toISOString(), detail }, circuit }),
+    body: JSON.stringify({ event: { type, at: new Date().toISOString(), detail }, circuit, components }),
+  });
+}
+
+export async function identifyComponent(payload: Record<string, unknown>) {
+  return request<Record<string, unknown>>("/api/guide/identify-component", {
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 }
 

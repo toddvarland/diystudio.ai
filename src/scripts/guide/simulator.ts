@@ -1,6 +1,7 @@
+import { identifyComponent } from "./api";
 import { evaluateCircuit } from "./circuit";
 import { LabAudio } from "./lab/audio";
-import { createLab, hasWebGL, type LabHandle } from "./lab/world";
+import { createLab, hasWebGL, type BenchComponent, type LabHandle } from "./lab/world";
 import type { CircuitReport, CircuitState } from "./types";
 
 const PARTS = [
@@ -128,6 +129,7 @@ export interface SimulatorHandle {
   setCircuit: (circuit: CircuitState) => void;
   setLockedHvac: (locked: boolean) => void;
   onChange: (handler: (circuit: CircuitState, report: CircuitReport, eventType: string) => void) => void;
+  getComponents: () => Record<string, BenchComponent>;
 }
 
 export function mountSimulator(root: HTMLElement): SimulatorHandle {
@@ -136,6 +138,10 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   let hvacLocked = true;
   let wiringMode = false;
   let repositionMode = false;
+  let replaceMode = false;
+  let components: Record<string, BenchComponent> = {};
+  let photoPayload: { dataUrl: string; filename: string; hints: Record<string, number> } | null = null;
+  let identified: Record<string, unknown> | null = null;
   let expanded = false;
   let changeHandler: ((circuit: CircuitState, report: CircuitReport, eventType: string) => void) | null = null;
   const audio = new LabAudio();
@@ -147,6 +153,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
         <button type="button" class="guide-btn" data-expand>Expand Lab</button>
         <button type="button" class="guide-btn" data-wire-mode>Add Wiring</button>
         <button type="button" class="guide-btn" data-reposition>Reposition Component</button>
+        <button type="button" class="guide-btn" data-replace>Replace Component</button>
         <button type="button" class="guide-btn sim-clear" data-reset>Clear Wires</button>
         <button type="button" class="guide-btn ghost" data-preset="lab">Full Lab</button>
         <button type="button" class="guide-btn ghost" data-preset="overhead">Overhead</button>
@@ -173,6 +180,29 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
           <button type="button" class="guide-btn ghost" data-nudge="0,0.0254">↓</button>
           <button type="button" class="guide-btn ghost" data-reset-layout>Reset Layout</button>
         </div>
+      </div>
+      <div class="sim-replace" data-replace-panel hidden>
+        <div class="sim-replace-slots" data-replace-slots></div>
+        <div class="sim-replace-tabs">
+          <button type="button" class="guide-btn ghost" data-replace-tab="url">Product URL</button>
+          <button type="button" class="guide-btn ghost" data-replace-tab="photo">Attach Photo</button>
+          <button type="button" class="guide-btn ghost" data-restore hidden>Restore Default</button>
+        </div>
+        <div data-replace-url>
+          <label>Product page URL <input data-replace-url-input type="url" placeholder="https://www.adafruit.com/product/..." /></label>
+          <label>Note <input data-replace-url-note type="text" placeholder="Optional note" /></label>
+          <button type="button" class="guide-btn" data-identify-url>Identify from URL</button>
+        </div>
+        <div data-replace-photo hidden>
+          <label class="sim-drop" data-drop>Drop a photo here, or choose an image
+            <input data-replace-file type="file" accept="image/*" />
+          </label>
+          <img data-replace-thumb alt="Selected component photo" hidden />
+          <label>Note <input data-replace-photo-note type="text" placeholder="Optional note, such as green LED" /></label>
+          <button type="button" class="guide-btn" data-identify-photo>Identify from Photo</button>
+        </div>
+        <p class="sim-replace-status" data-replace-status></p>
+        <div class="sim-replace-result" data-replace-result hidden></div>
       </div>
       <div class="sim-coach-drawer" data-coach-panel hidden></div>
       <div class="sim-toolbar">
@@ -203,6 +233,8 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   const expandBtn = root.querySelector("[data-expand]") as HTMLButtonElement;
   const wireBtn = root.querySelector("[data-wire-mode]") as HTMLButtonElement;
   const repositionBtn = root.querySelector("[data-reposition]") as HTMLButtonElement;
+  const replaceBtn = root.querySelector("[data-replace]") as HTMLButtonElement;
+  const replacePanel = root.querySelector("[data-replace-panel]") as HTMLElement;
   const repositionPalette = root.querySelector("[data-reposition-palette]") as HTMLElement;
   const palette = root.querySelector("[data-wire-palette]") as HTMLElement;
   const wireActions = root.querySelector("[data-wire-actions]") as HTMLElement;
@@ -258,6 +290,8 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   expandBtn.addEventListener("click", () => setExpanded(!expanded));
   wireBtn.addEventListener("click", () => setWiringMode(!wiringMode));
   repositionBtn.addEventListener("click", () => setRepositionMode(!repositionMode));
+  replaceBtn.addEventListener("click", () => setReplaceMode(!replaceMode));
+  wireReplacePanel();
   root.querySelector("[data-rotate]")?.addEventListener("click", () => {
     lab?.rotateSelected();
   });
@@ -276,6 +310,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     if (event.key !== "Escape") return;
     if (wiringMode) setWiringMode(false);
     else if (repositionMode) setRepositionMode(false);
+    else if (replaceMode) setReplaceMode(false);
     else if (expanded) setExpanded(false);
   });
   window.addEventListener("resize", () => lab?.resize());
@@ -335,7 +370,10 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
 
   function setWiringMode(next: boolean) {
     wiringMode = next;
-    if (next) setRepositionMode(false);
+    if (next) {
+      setRepositionMode(false);
+      setReplaceMode(false);
+    }
     selectedPin = null;
     palette.hidden = !wiringMode;
     wireBtn.textContent = wiringMode ? "Done Wiring" : "Add Wiring";
@@ -350,6 +388,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       wireBtn.textContent = "Add Wiring";
       selectedPin = null;
     }
+    if (next) setReplaceMode(false);
     repositionPalette.hidden = !repositionMode;
     repositionBtn.textContent = repositionMode ? "Done Repositioning" : "Reposition Component";
     lab?.setRepositionMode(repositionMode);
@@ -473,5 +512,223 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     onChange: (handler) => {
       changeHandler = handler;
     },
+    getComponents: () => structuredClone(components),
   };
+
+  function setReplaceMode(next: boolean) {
+    replaceMode = next;
+    if (next) {
+      if (wiringMode) {
+        wiringMode = false;
+        palette.hidden = true;
+        wireBtn.textContent = "Add Wiring";
+      }
+      if (repositionMode) {
+        repositionMode = false;
+        repositionPalette.hidden = true;
+        repositionBtn.textContent = "Reposition Component";
+        lab?.setRepositionMode(false);
+      }
+    }
+    replacePanel.hidden = !replaceMode;
+    replaceBtn.textContent = replaceMode ? "Done Replacing" : "Replace Component";
+    renderReplaceSlots();
+  }
+
+  function selectedSlot(): string {
+    return (replacePanel.querySelector("[data-slot].is-active") as HTMLElement | null)?.dataset.slot || "esp32";
+  }
+
+  function renderReplaceSlots() {
+    const wrap = replacePanel.querySelector("[data-replace-slots]") as HTMLElement;
+    wrap.innerHTML = "";
+    for (const part of PARTS) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "guide-btn ghost";
+      button.dataset.slot = part.id;
+      button.textContent = components[part.id]?.name || part.label;
+      button.addEventListener("click", () => {
+        wrap.querySelectorAll("[data-slot]").forEach((item) => item.classList.remove("is-active"));
+        button.classList.add("is-active");
+        (replacePanel.querySelector("[data-restore]") as HTMLElement).hidden = !components[part.id];
+      });
+      wrap.append(button);
+    }
+    (wrap.querySelector("[data-slot]") as HTMLElement | null)?.classList.add("is-active");
+    (replacePanel.querySelector("[data-restore]") as HTMLElement).hidden = !components.esp32;
+  }
+
+  function wireReplacePanel() {
+    renderReplaceSlots();
+    replacePanel.querySelectorAll("[data-replace-tab]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const tab = (button as HTMLElement).dataset.replaceTab;
+        (replacePanel.querySelector("[data-replace-url]") as HTMLElement).hidden = tab !== "url";
+        (replacePanel.querySelector("[data-replace-photo]") as HTMLElement).hidden = tab !== "photo";
+      });
+    });
+    replacePanel.querySelector("[data-identify-url]")?.addEventListener("click", () => {
+      void runIdentify("url");
+    });
+    replacePanel.querySelector("[data-identify-photo]")?.addEventListener("click", () => {
+      void runIdentify("photo");
+    });
+    replacePanel.querySelector("[data-restore]")?.addEventListener("click", () => {
+      const slot = selectedSlot();
+      delete components[slot];
+      lab?.applyComponents(components);
+      renderReplaceSlots();
+      emitReplace(slot, null);
+    });
+    const fileInput = replacePanel.querySelector("[data-replace-file]") as HTMLInputElement;
+    const drop = replacePanel.querySelector("[data-drop]") as HTMLElement;
+    fileInput.addEventListener("change", () => {
+      const file = fileInput.files?.[0];
+      if (file) void loadPhoto(file);
+    });
+    drop.addEventListener("dragover", (event) => event.preventDefault());
+    drop.addEventListener("drop", (event) => {
+      event.preventDefault();
+      const file = event.dataTransfer?.files?.[0];
+      if (file) void loadPhoto(file);
+    });
+  }
+
+  async function loadPhoto(file: File) {
+    photoPayload = await compressPhoto(file);
+    const thumb = replacePanel.querySelector("[data-replace-thumb]") as HTMLImageElement;
+    thumb.src = photoPayload.dataUrl;
+    thumb.hidden = false;
+  }
+
+  async function runIdentify(mode: "url" | "photo") {
+    const status = replacePanel.querySelector("[data-replace-status]") as HTMLElement;
+    status.textContent = "Identifying…";
+    try {
+      const slot = selectedSlot();
+      const payload =
+        mode === "url"
+          ? {
+              slot,
+              mode,
+              url: (replacePanel.querySelector("[data-replace-url-input]") as HTMLInputElement).value,
+              note: (replacePanel.querySelector("[data-replace-url-note]") as HTMLInputElement).value,
+            }
+          : {
+              slot,
+              mode,
+              imageDataUrl: photoPayload?.dataUrl,
+              filename: photoPayload?.filename,
+              imageHints: photoPayload?.hints,
+              note: (replacePanel.querySelector("[data-replace-photo-note]") as HTMLInputElement).value,
+            };
+      identified = await identifyComponent(payload);
+      renderIdentifyResult(identified);
+      status.textContent = String(identified.message ?? "Review the identification, then apply it.");
+    } catch (error) {
+      status.textContent = error instanceof Error ? error.message : "Identification failed.";
+    }
+  }
+
+  function renderIdentifyResult(result: Record<string, unknown>) {
+    const box = replacePanel.querySelector("[data-replace-result]") as HTMLElement;
+    const specs = (result.specs ?? {}) as Record<string, unknown>;
+    const warnings = Array.isArray(result.warnings) ? result.warnings : [];
+    const presets = Array.isArray(result.presets) ? result.presets : [];
+    box.hidden = false;
+    box.innerHTML = `
+      <p><strong data-id-name>${escapeHtml(String(result.name ?? ""))}</strong> · ${escapeHtml(String(result.category ?? ""))}</p>
+      <p>Confidence: ${escapeHtml(String(result.confidence ?? ""))} · Source: ${escapeHtml(String(result.source ?? ""))}</p>
+      <label>Part name <input data-edit-name value="${escapeAttr(String(result.name ?? ""))}" /></label>
+      <label>Logic voltage <input data-edit-voltage value="${escapeAttr(String(specs.logicVoltage ?? ""))}" /></label>
+      <label>Pin count <input data-edit-pins value="${escapeAttr(String(specs.pinCount ?? ""))}" /></label>
+      <label>Row span <input data-edit-span value="${escapeAttr(String(specs.rowSpan ?? ""))}" /></label>
+      <label>Resistance Ω <input data-edit-ohms value="${escapeAttr(String(specs.resistanceOhms ?? ""))}" /></label>
+      <label>LED color <input data-edit-color value="${escapeAttr(String(specs.ledColor ?? ""))}" /></label>
+      ${warnings.map((warning) => `<p class="sim-replace-warn">${escapeHtml(String(warning))}</p>`).join("")}
+      <div class="sim-replace-presets">${presets
+        .map((preset, index) => `<button type="button" class="guide-btn ghost" data-preset-pick="${index}">${escapeHtml(String((preset as { name?: string }).name ?? "Preset"))}</button>`)
+        .join("")}</div>
+      <button type="button" class="guide-btn" data-apply-replace>Apply Replacement</button>
+      <button type="button" class="guide-btn ghost" data-cancel-replace>Cancel</button>
+    `;
+    box.querySelector("[data-apply-replace]")?.addEventListener("click", applyReplacement);
+    box.querySelector("[data-cancel-replace]")?.addEventListener("click", () => {
+      box.hidden = true;
+      identified = null;
+    });
+    box.querySelectorAll("[data-preset-pick]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const preset = presets[Number((button as HTMLElement).dataset.presetPick)] as { name: string; specs: Record<string, unknown> };
+        identified = { ...result, name: preset.name, specs: preset.specs, confidence: "medium" };
+        renderIdentifyResult(identified);
+      });
+    });
+  }
+
+  function applyReplacement() {
+    if (!identified) return;
+    const box = replacePanel.querySelector("[data-replace-result]") as HTMLElement;
+    const slot = selectedSlot();
+    const name = (box.querySelector("[data-edit-name]") as HTMLInputElement).value.trim() || String(identified.name ?? slot);
+    const specs = {
+      logicVoltage: (box.querySelector("[data-edit-voltage]") as HTMLInputElement).value.trim() || undefined,
+      pinCount: Number((box.querySelector("[data-edit-pins]") as HTMLInputElement).value) || undefined,
+      rowSpan: Number((box.querySelector("[data-edit-span]") as HTMLInputElement).value) || undefined,
+      resistanceOhms: Number((box.querySelector("[data-edit-ohms]") as HTMLInputElement).value) || undefined,
+      ledColor: (box.querySelector("[data-edit-color]") as HTMLInputElement).value.trim() || undefined,
+      pcbColor: ((identified.specs ?? {}) as { pcbColor?: string }).pcbColor,
+    };
+    components[slot] = { name, specs, source: identified.source, confidence: identified.confidence };
+    if (!circuit.placed.includes(slot)) circuit.placed = [...circuit.placed, slot];
+    lab?.applyComponents(components);
+    renderReplaceSlots();
+    emitReplace(slot, components[slot]);
+  }
+
+  function emitReplace(slot: string, component: BenchComponent | null) {
+    const report = evaluateCircuit(circuit);
+    sync();
+    changeHandler?.(structuredClone(circuit), report, "replace-component");
+    window.dispatchEvent(
+      new CustomEvent("diystudio:gamestate", {
+        detail: { type: "replace-component", at: new Date().toISOString(), slot, component, components },
+      }),
+    );
+  }
+}
+
+async function compressPhoto(file: File): Promise<{ dataUrl: string; filename: string; hints: Record<string, number> }> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 768 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Could not read that photo.");
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  const count = pixels.length / 4;
+  for (let i = 0; i < pixels.length; i += 4) {
+    r += pixels[i];
+    g += pixels[i + 1];
+    b += pixels[i + 2];
+  }
+  return {
+    dataUrl: canvas.toDataURL("image/jpeg", 0.72),
+    filename: file.name,
+    hints: { avgR: r / count, avgG: g / count, avgB: b / count, aspect: canvas.width / canvas.height },
+  };
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char);
+}
+
+function escapeAttr(value: string): string {
+  return escapeHtml(value);
 }

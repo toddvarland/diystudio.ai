@@ -35,6 +35,7 @@ export interface GameState {
   ledLit: boolean;
   intake: Record<string, string>;
   scienceUnlocked: boolean;
+  components?: Record<string, unknown>;
   lastEvent?: { type: string; at: string; detail?: Record<string, unknown> };
 }
 

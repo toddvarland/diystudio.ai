@@ -189,7 +189,7 @@ export async function bootGuide() {
     els.events.textContent = eventLines.slice(0, 12).join("\n");
     window.dispatchEvent(new CustomEvent("diystudio:gamestate", { detail: payload }));
     try {
-      const result = await sendEvent(state.sessionId, eventType, circuit, { report });
+      const result = await sendEvent(state.sessionId, eventType, circuit, { report }, simulator?.getComponents());
       state = result.state;
       if (els.status.textContent === "Step saved.") els.status.textContent = "";
       renderCredits();

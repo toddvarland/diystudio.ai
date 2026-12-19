@@ -117,4 +117,49 @@ const topup = await req("/api/credits/topup", {
 });
 assert(topup.data.state.credits === 149, "top-up failed");
 
+const blockedUrl = await req("/api/guide/identify-component", {
+  method: "POST",
+  body: JSON.stringify({ slot: "esp32", mode: "url", url: "http://127.0.0.1/secret" }),
+});
+assert(blockedUrl.status === 400, "private URL must be rejected");
+
+const urlIdentify = await req("/api/guide/identify-component", {
+  method: "POST",
+  body: JSON.stringify({
+    slot: "esp32",
+    mode: "url",
+    url: "https://example.com/esp32-s3-devkit",
+    note: "3.3V ESP32-S3",
+  }),
+});
+assert(urlIdentify.status === 200, "url identify failed");
+assert(String(urlIdentify.data.name).includes("ESP32-S3"), "url identify missed ESP32-S3");
+assert(urlIdentify.data.source === "URL Metadata" || urlIdentify.data.source === "Local Heuristics", "zero-key URL source must stay local");
+
+const photoIdentify = await req("/api/guide/identify-component", {
+  method: "POST",
+  body: JSON.stringify({
+    slot: "led",
+    mode: "photo",
+    filename: "green-led.jpg",
+    note: "green LED",
+    imageDataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    imageHints: { avgR: 40, avgG: 180, avgB: 70, aspect: 1 },
+  }),
+});
+assert(photoIdentify.status === 200, "photo identify failed");
+assert(photoIdentify.data.source === "Local Heuristics", "zero-key photo must not claim a vision call");
+assert(String(photoIdentify.data.message).includes("No vision API key"), "photo mode must say no vision key is set");
+assert(photoIdentify.data.specs.ledColor === "green", "photo heuristics missed green LED");
+
+const replaced = await req(`/api/session/${sessionId}/event`, {
+  method: "POST",
+  body: JSON.stringify({
+    event: { type: "replace-component", detail: { slot: "led" } },
+    circuit: { placed: ["led"], wires: [], usbPowered: false, acMarkedLive: false },
+    components: { led: { name: "green LED", specs: { ledColor: "green" } } },
+  }),
+});
+assert(replaced.data.state.components.led.name === "green LED", "component override was not persisted");
+
 console.log("smoke ok", { sessionId, coach: health.data.coach, credits: topup.data.state.credits });

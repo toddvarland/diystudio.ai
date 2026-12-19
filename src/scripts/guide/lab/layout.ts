@@ -20,9 +20,42 @@ export const ESP32_HEADER = {
   frontRow: "i" as HoleRow,
 };
 
+function rowsForSpan(span: number): { back: HoleRow; front: HoleRow } {
+  if (span >= 11) return { back: "a", front: "j" };
+  if (span <= 7) return { back: "c", front: "h" };
+  return { back: "b", front: "i" };
+}
+
 function espPin(index: number, row: HoleRow): { x: number; z: number } {
-  const hole = holePosition(ESP_FIRST_COL + index, row);
-  return { x: hole.x - holeX(ESP_FIRST_COL + (ESP_PINS - 1) / 2), z: hole.z };
+  const hole = holePosition(ESP32_HEADER.firstCol + index, row);
+  return { x: hole.x - holeX(ESP32_HEADER.firstCol + (ESP32_HEADER.pins - 1) / 2), z: hole.z };
+}
+
+/** Keep ESP32 header pins on the shared hole grid when a replacement changes pin count or row span. */
+export function applyEspGeometry(pinCount = 15, rowSpan = 9) {
+  const rounded = Math.max(11, Math.min(19, Math.round(pinCount)));
+  const pins = rounded % 2 === 0 ? rounded + 1 : rounded;
+  const rows = rowsForSpan(rowSpan);
+  ESP32_HEADER.pins = pins;
+  ESP32_HEADER.backRow = rows.back;
+  ESP32_HEADER.frontRow = rows.front;
+  ESP32_HEADER.firstCol = 18;
+  DEFAULT_LAYOUT.esp32.x = holeX(ESP32_HEADER.firstCol + (pins - 1) / 2);
+  const backPins: Array<[string, number]> = [
+    ["esp32.3v3", 1],
+    ["esp32.gnd", 3],
+    ["esp32.vin", 5],
+  ];
+  const frontPins: Array<[string, number]> = [
+    ["esp32.gpio2", 1],
+    ["esp32.gpio4", 3],
+    ["esp32.gpio16", 5],
+    ["esp32.gpio17", 7],
+    ["esp32.gpio18", 8],
+    ["esp32.gpio21", Math.min(10, pins - 1)],
+  ];
+  for (const [id, index] of backPins) Object.assign(PIN_OFFSETS[id], espPin(Math.min(index, pins - 1), rows.back));
+  for (const [id, index] of frontPins) Object.assign(PIN_OFFSETS[id], espPin(Math.min(index, pins - 1), rows.front));
 }
 
 export const DEFAULT_LAYOUT: Layout = {

@@ -15,6 +15,7 @@ import {
 } from "./db";
 import { evaluateCircuit, stepCircuitReady } from "./circuit";
 import { coachCost, coachMode, liveCoach, mockCoach, mockStream } from "./coach";
+import { identifyComponent } from "./identify";
 import { allGateIds, CATALOG, pathStartStep, resolveProject } from "./catalog";
 import { nextStepId, stepById } from "./project";
 import { grade } from "./quiz";
@@ -83,6 +84,16 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
       questions: project.questions,
       coach: coachMode(env),
     });
+  }
+
+  if (url.pathname === "/api/guide/identify-component" && request.method === "POST") {
+    const body = await readJson(request);
+    try {
+      return json(await identifyComponent(env, body));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "identify failed";
+      return json({ error: message }, 400);
+    }
   }
 
   if (url.pathname === "/api/session" && request.method === "POST") {
@@ -319,6 +330,9 @@ async function applyEvent(db: D1Database, state: GameState, body: Record<string,
     usbPowered: Boolean(circuit.usbPowered),
     acMarkedLive: Boolean(circuit.acMarkedLive),
   };
+  if (body.components && typeof body.components === "object") {
+    state.components = body.components as Record<string, unknown>;
+  }
   const report = evaluateCircuit(state.circuit);
   state.mistakes = report.mistakes;
   state.ledLit = report.ledLit;

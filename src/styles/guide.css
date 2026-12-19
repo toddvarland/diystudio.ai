@@ -258,6 +258,69 @@
   border-color: #1f6b3a;
 }
 
+.sim-replace {
+  margin: 0.45rem 0;
+  padding: 0.65rem 0.7rem;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  display: grid;
+  gap: 0.45rem;
+}
+
+.sim-replace[hidden] {
+  display: none;
+}
+
+.sim-replace label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.9rem;
+}
+
+.sim-replace input[type="url"],
+.sim-replace input[type="text"],
+.sim-replace-result input {
+  width: 100%;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.sim-replace-slots,
+.sim-replace-tabs,
+.sim-replace-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.sim-replace [data-slot].is-active {
+  border-color: var(--copper);
+}
+
+.sim-drop {
+  padding: 0.7rem;
+  border: 1px dashed var(--line);
+  cursor: pointer;
+}
+
+.sim-replace img {
+  max-width: 12rem;
+  max-height: 8rem;
+  object-fit: contain;
+}
+
+.sim-replace-warn {
+  color: #9a1f1f;
+  margin: 0.25rem 0;
+}
+
+.sim-replace-result {
+  display: grid;
+  gap: 0.35rem;
+}
+
 .sim-wire-palette,
 .sim-coach-drawer {
   margin: 0.45rem 0;

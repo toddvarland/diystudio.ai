@@ -16,6 +16,7 @@ import {
   DEFAULT_LAYOUT,
   ESP32_HEADER,
   PIN_OFFSETS,
+  applyEspGeometry,
   nextSeatedRotation,
   snapPoseToHoles,
   worldFromLocal,
@@ -54,7 +55,22 @@ export interface LabHandle {
   rotateSelected: () => void;
   nudgeSelected: (dx: number, dz: number) => void;
   resetLayout: () => void;
+  applyComponents: (components: Record<string, BenchComponent>) => void;
   dispose: () => void;
+}
+
+export interface BenchComponent {
+  name: string;
+  source?: unknown;
+  confidence?: unknown;
+  specs?: {
+    logicVoltage?: string;
+    pinCount?: number;
+    rowSpan?: number;
+    resistanceOhms?: number;
+    ledColor?: string;
+    pcbColor?: string;
+  };
 }
 
 const PRESETS: Record<string, { pos: THREE.Vector3; target: THREE.Vector3 }> = {
@@ -522,6 +538,23 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
       applyLayout();
       callbacks.onLayout?.(cloneLayout(layout));
     },
+    applyComponents(components) {
+      const esp = components.esp32;
+      applyEspGeometry(esp?.specs?.pinCount ?? 15, esp?.specs?.rowSpan ?? 9);
+      refreshEspHeaders(parts.get("esp32"));
+      setPartLabel(parts.get("esp32"), esp?.name || "ESP32");
+      setPartLabel(parts.get("max485"), components.max485?.name || "MAX485");
+      setPartLabel(parts.get("resistor"), components.resistor?.name || "220Ω");
+      setPartLabel(parts.get("led"), components.led?.name || "LED");
+      tintPart(parts.get("esp32"), esp?.specs?.pcbColor);
+      tintPart(parts.get("max485"), components.max485?.specs?.pcbColor);
+      paintResistor(parts.get("resistor"), components.resistor?.specs?.resistanceOhms ?? 220);
+      paintLed(parts.get("led"), components.led?.specs?.ledColor ?? "red");
+      for (const partId of ["esp32", "max485", "resistor", "led"]) {
+        if (layout[partId]) layout[partId] = snapPoseToHoles(partId, layout[partId]);
+      }
+      applyLayout();
+    },
     setPreset(name) {
       const preset = PRESETS[name] ?? PRESETS.lab;
       tween = {
@@ -663,6 +696,7 @@ function buildParts(scene: THREE.Scene): Map<string, THREE.Group> {
       const header = new THREE.Mesh(new THREE.BoxGeometry(HOLE_PITCH * 0.28, 0.034, HOLE_PITCH * 0.28), ghostMat("#c9b56a", 0.75));
       header.position.set(firstLocalX + i * HOLE_PITCH, -0.02, z);
       header.userData.ghostable = true;
+      header.userData.header = true;
       esp.add(header);
     }
   }
@@ -684,6 +718,7 @@ function buildParts(scene: THREE.Scene): Map<string, THREE.Group> {
     band.rotation.z = Math.PI / 2;
     band.position.x = -0.024 + index * 0.016;
     band.userData.ghostable = true;
+    band.userData.band = index;
     resistor.add(band);
   });
   for (const x of [-leadSpan / 2, leadSpan / 2]) {
@@ -784,6 +819,82 @@ function buildPins(scene: THREE.Scene): Map<string, THREE.Mesh> {
     scene.add(sprite);
   }
   return meshes;
+}
+
+function refreshEspHeaders(group: THREE.Group | undefined) {
+  if (!group) return;
+  for (const child of [...group.children]) {
+    if (child.userData.header) group.remove(child);
+  }
+  const pcb = group.children.find((child) => child instanceof THREE.Mesh && !child.userData.header) as THREE.Mesh | undefined;
+  const length = (ESP32_HEADER.pins + 1) * HOLE_PITCH;
+  const width = Math.abs(holeZ(ESP32_HEADER.frontRow) - holeZ(ESP32_HEADER.backRow)) + HOLE_PITCH * 1.4;
+  if (pcb) {
+    pcb.geometry.dispose();
+    pcb.geometry = new THREE.BoxGeometry(length, 0.016, width);
+  }
+  const firstLocalX = holeX(ESP32_HEADER.firstCol) - DEFAULT_LAYOUT.esp32.x;
+  for (const z of [holeZ(ESP32_HEADER.backRow), holeZ(ESP32_HEADER.frontRow)]) {
+    for (let i = 0; i < ESP32_HEADER.pins; i += 1) {
+      const header = new THREE.Mesh(new THREE.BoxGeometry(HOLE_PITCH * 0.28, 0.034, HOLE_PITCH * 0.28), ghostMat("#c9b56a", 0.75));
+      header.position.set(firstLocalX + i * HOLE_PITCH, -0.02, z);
+      header.userData.ghostable = true;
+      header.userData.header = true;
+      group.add(header);
+    }
+  }
+}
+
+function setPartLabel(group: THREE.Group | undefined, text: string) {
+  if (!group) return;
+  const sprite = group.children.find((child) => child instanceof THREE.Sprite) as THREE.Sprite | undefined;
+  if (!sprite) return;
+  const material = sprite.material as THREE.SpriteMaterial;
+  material.map?.dispose();
+  material.map = labelTexture(text.slice(0, 18));
+  material.needsUpdate = true;
+}
+
+function tintPart(group: THREE.Group | undefined, color?: string) {
+  if (!group || !color) return;
+  const body = group.children.find((child) => child instanceof THREE.Mesh && child.userData.ghostable && !child.userData.header) as THREE.Mesh | undefined;
+  if (body?.material instanceof THREE.MeshStandardMaterial) body.material.color = new THREE.Color(color);
+}
+
+function paintResistor(group: THREE.Group | undefined, ohms: number) {
+  if (!group) return;
+  const colors = resistorBands(ohms);
+  group.traverse((child) => {
+    if (child instanceof THREE.Mesh && typeof child.userData.band === "number" && child.material instanceof THREE.MeshStandardMaterial) {
+      child.material.color = new THREE.Color(colors[child.userData.band] ?? "#6b3a1f");
+    }
+  });
+}
+
+function resistorBands(ohms: number): string[] {
+  if (ohms === 330) return ["#e67e22", "#e67e22", "#6b3a1f", "#d4af37"];
+  if (ohms === 1000) return ["#6b3a1f", "#111111", "#c0392b", "#d4af37"];
+  if (ohms === 220) return ["#c0392b", "#c0392b", "#6b3a1f", "#d4af37"];
+  return ["#6b3a1f", "#111111", "#c0392b", "#d4af37"];
+}
+
+const LED_COLORS: Record<string, string> = {
+  red: "#cc3333",
+  green: "#2ecc71",
+  blue: "#3498db",
+  yellow: "#f1c40f",
+  white: "#f4f1ea",
+};
+
+function paintLed(group: THREE.Group | undefined, colorName: string) {
+  if (!group) return;
+  const color = LED_COLORS[colorName] ?? LED_COLORS.red;
+  group.traverse((child) => {
+    if (child instanceof THREE.Mesh && child.userData.ledBody && child.material instanceof THREE.MeshStandardMaterial) {
+      child.material.color = new THREE.Color(color);
+      child.material.emissive = new THREE.Color(color);
+    }
+  });
 }
 
 function ghostMat(color: string, metalness = 0.1) {

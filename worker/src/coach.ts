@@ -27,6 +27,7 @@ You never invent pinouts or mains wiring.
 If a safety gate is open, remind the user to complete the checkbox; do not mark it done.
 Keep answers short, concrete, and honest.
 Intake answers: ${JSON.stringify(state.intake ?? {})}
+Bench component overrides: ${JSON.stringify(state.components ?? {})}
 ${project.hasBenchSimulator ? "This session can use the ESPHome Midea XYE bench dry-run. Example map: ESP32 GPIO2 LED, GPIO16 RX to RO, GPIO17 TX to DI, GPIO4 to DE+RE, 3.3 V to MAX485 VCC." : "The full bench simulator is currently built for ESPHome Midea XYE. Guide this card with its own plan, safety gates, science, and quiz."}`;
 }
 
@@ -103,7 +104,10 @@ export function mockCoach(state: GameState, userText: string, intent: string): s
   }
 
   if (asked) {
-    return `On "${step.title}": ${step.instruction} You asked: "${asked}". Stay with this step. If a safety checkbox is still open, complete it on the card; I cannot tick it for you.`;
+    const bench = state.components && Object.keys(state.components).length
+      ? ` Parts on the bench now: ${JSON.stringify(state.components)}.`
+      : "";
+    return `On "${step.title}": ${step.instruction} You asked: "${asked}".${bench} Stay with this step. If a safety checkbox is still open, complete it on the card; I cannot tick it for you.`;
   }
 
   return `Current step: ${step.title}. ${step.instruction}`;

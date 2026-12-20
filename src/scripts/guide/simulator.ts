@@ -1,5 +1,6 @@
 import { identifyComponent, makeCircuitWork, renderWireViz } from "./api";
 import { generateWireVizYaml, renderWireVizFallbackSvg, type WireVizBench } from "./wireviz";
+import { buildFritzingFzzBytes, generateFritzingFz, renderFritzingSvg, type FritzingBench } from "./fritzing";
 import { modelFor } from "./models";
 import { evaluateCircuit, isAutoDirectionRs485 } from "./circuit";
 import { LabAudio } from "./lab/audio";
@@ -157,6 +158,9 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   let lastSafetyNotes: string[] = [];
   let wirevizYaml = "";
   let wirevizSvg = "";
+  let fritzingXml = "";
+  let fritzingSvg = "";
+  let fritzingFzz: Uint8Array | null = null;
   let photoPayload: { dataUrl: string; filename: string; hints: Record<string, number> } | null = null;
   let photoLoadPromise: Promise<void> | null = null;
   let selectedPhotoFile: File | null = null;
@@ -176,6 +180,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
         <button type="button" class="guide-btn" data-remove>Remove Component</button>
         <button type="button" class="guide-btn" data-fix>Make Circuit Work</button>
         <button type="button" class="guide-btn" data-wireviz>Create WireViz</button>
+        <button type="button" class="guide-btn" data-fritzing>Create Fritzing</button>
         <button type="button" class="guide-btn" data-dual-board>Dual Board</button>
         <button type="button" class="guide-btn sim-clear" data-reset>Clear Wires</button>
         <button type="button" class="guide-btn ghost" data-preset="lab">Full Lab</button>
@@ -270,6 +275,22 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
           <button type="button" class="guide-btn" data-wireviz-regen>Regenerate</button>
         </div>
       </div>
+      <div class="sim-fix sim-wireviz" data-fritzing-panel hidden>
+        <p data-fritzing-status>Generate a Fritzing breadboard sketch from the current bench.</p>
+        <div class="sim-wireviz-svg" data-fritzing-svg hidden></div>
+        <div class="sim-replace-tabs">
+          <button type="button" class="guide-btn ghost" data-fritzing-tab="diagram">Diagram</button>
+          <button type="button" class="guide-btn ghost" data-fritzing-tab="xml">Fritzing .fz XML</button>
+        </div>
+        <pre class="sim-wireviz-yaml" data-fritzing-xml hidden></pre>
+        <div class="sim-replace-tabs">
+          <button type="button" class="guide-btn" data-fritzing-fzz>Download .fzz</button>
+          <button type="button" class="guide-btn ghost" data-fritzing-fz>Download .fz</button>
+          <button type="button" class="guide-btn ghost" data-fritzing-svg-dl>Download .svg</button>
+          <button type="button" class="guide-btn ghost" data-fritzing-copy>Copy XML</button>
+          <button type="button" class="guide-btn" data-fritzing-regen>Regenerate</button>
+        </div>
+      </div>
         <div class="sim-tooltip" data-tooltip hidden></div>
         <p class="sim-fallback" data-fallback hidden>This browser has no WebGL, so the 3D lab cannot start. Use the HUD pin buttons below to keep wiring.</p>
         <div class="sim-fallback-pins" data-fallback-pins hidden></div>
@@ -295,6 +316,8 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   const fixPanel = root.querySelector("[data-fix-panel]") as HTMLElement;
   const wirevizBtn = root.querySelector("[data-wireviz]") as HTMLButtonElement;
   const wirevizPanel = root.querySelector("[data-wireviz-panel]") as HTMLElement;
+  const fritzingBtn = root.querySelector("[data-fritzing]") as HTMLButtonElement;
+  const fritzingPanel = root.querySelector("[data-fritzing-panel]") as HTMLElement;
   const removeBtn = root.querySelector("[data-remove]") as HTMLButtonElement;
   const removePanel = root.querySelector("[data-remove-panel]") as HTMLElement;
   const repositionPalette = root.querySelector("[data-reposition-palette]") as HTMLElement;
@@ -374,6 +397,23 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   wirevizPanel.querySelector("[data-wireviz-regen]")?.addEventListener("click", () => {
     void openWireVizDrawer();
   });
+  fritzingBtn.addEventListener("click", () => {
+    if (!fritzingPanel.hidden) closeFritzingDrawer();
+    else openFritzingDrawer();
+  });
+  fritzingPanel.querySelectorAll("[data-fritzing-tab]").forEach((button) => {
+    button.addEventListener("click", () => setFritzingTab((button as HTMLElement).dataset.fritzingTab || "diagram"));
+  });
+  fritzingPanel.querySelector("[data-fritzing-copy]")?.addEventListener("click", () => {
+    void navigator.clipboard.writeText(fritzingXml);
+    (fritzingPanel.querySelector("[data-fritzing-status]") as HTMLElement).textContent = "Copied Fritzing XML.";
+  });
+  fritzingPanel.querySelector("[data-fritzing-fzz]")?.addEventListener("click", () => {
+    if (fritzingFzz) downloadBytes("bench-fritzing.fzz", fritzingFzz, "application/zip");
+  });
+  fritzingPanel.querySelector("[data-fritzing-fz]")?.addEventListener("click", () => downloadText("bench-fritzing.fz", fritzingXml, "application/xml"));
+  fritzingPanel.querySelector("[data-fritzing-svg-dl]")?.addEventListener("click", () => downloadText("bench-fritzing.svg", fritzingSvg, "image/svg+xml"));
+  fritzingPanel.querySelector("[data-fritzing-regen]")?.addEventListener("click", () => openFritzingDrawer());
   removeBtn.addEventListener("click", () => setRemoveMode(Boolean(removePanel.hidden)));
   root.querySelector("[data-models]")?.addEventListener("click", () => {
     closeDrawers();
@@ -497,7 +537,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   }
 
   function openDrawers(): HTMLElement[] {
-    return [palette, repositionPalette, replacePanel, removePanel, fixPanel, wirevizPanel, coachPanel].filter((drawer) => !drawer.hidden);
+    return [palette, repositionPalette, replacePanel, removePanel, fixPanel, wirevizPanel, fritzingPanel, coachPanel].filter((drawer) => !drawer.hidden);
   }
 
   function anyDrawerOpen(): boolean {
@@ -511,6 +551,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     if (!removePanel.hidden) setRemoveMode(false);
     if (!fixPanel.hidden) closeFixDrawer();
     if (!wirevizPanel.hidden) closeWireVizDrawer();
+    if (!fritzingPanel.hidden) closeFritzingDrawer();
     coachPanel.hidden = true;
     window.dispatchEvent(new Event("diystudio:close-models"));
   }
@@ -523,6 +564,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       if (!removePanel.hidden) setRemoveMode(false);
       if (!fixPanel.hidden) closeFixDrawer();
       if (!wirevizPanel.hidden) closeWireVizDrawer();
+    if (!fritzingPanel.hidden) closeFritzingDrawer();
       coachPanel.hidden = true;
     }
     selectedPin = null;
@@ -545,6 +587,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       if (!removePanel.hidden) setRemoveMode(false);
       if (!fixPanel.hidden) closeFixDrawer();
       if (!wirevizPanel.hidden) closeWireVizDrawer();
+    if (!fritzingPanel.hidden) closeFritzingDrawer();
       coachPanel.hidden = true;
     }
     repositionPalette.hidden = !repositionMode;
@@ -725,6 +768,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       if (!removePanel.hidden) setRemoveMode(false);
       if (!fixPanel.hidden) closeFixDrawer();
       if (!wirevizPanel.hidden) closeWireVizDrawer();
+    if (!fritzingPanel.hidden) closeFritzingDrawer();
       coachPanel.hidden = true;
     }
     replacePanel.hidden = !replaceMode;
@@ -1080,6 +1124,52 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     badge.hidden = false;
     setWireVizTab("diagram");
     status.textContent = "WireViz diagram ready. Regenerate after wiring or Make Circuit Work.";
+  }
+
+  function fritzingBench(): FritzingBench {
+    return {
+      ...wirevizBench(),
+      layout: lab?.getLayout() ?? {},
+    };
+  }
+
+  function closeFritzingDrawer() {
+    fritzingPanel.hidden = true;
+  }
+
+  function setFritzingTab(tab: string) {
+    const svgBox = fritzingPanel.querySelector("[data-fritzing-svg]") as HTMLElement;
+    const xmlBox = fritzingPanel.querySelector("[data-fritzing-xml]") as HTMLElement;
+    svgBox.hidden = tab !== "diagram";
+    xmlBox.hidden = tab !== "xml";
+  }
+
+  function openFritzingDrawer() {
+    closeDrawers();
+    fritzingPanel.hidden = false;
+    const status = fritzingPanel.querySelector("[data-fritzing-status]") as HTMLElement;
+    const svgBox = fritzingPanel.querySelector("[data-fritzing-svg]") as HTMLElement;
+    const xmlBox = fritzingPanel.querySelector("[data-fritzing-xml]") as HTMLElement;
+    const bench = fritzingBench();
+    fritzingXml = generateFritzingFz(bench);
+    fritzingSvg = renderFritzingSvg(bench);
+    fritzingFzz = buildFritzingFzzBytes(fritzingXml, "bench.fz");
+    svgBox.innerHTML = fritzingSvg;
+    xmlBox.textContent = fritzingXml;
+    setFritzingTab("diagram");
+    status.textContent = "Fritzing breadboard ready. Download the .fzz bundle to open it in Fritzing.";
+  }
+
+  function downloadBytes(filename: string, bytes: Uint8Array, type: string) {
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    const blob = new Blob([copy], { type });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
   }
 
   function downloadText(filename: string, text: string, type: string) {

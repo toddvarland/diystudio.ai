@@ -1,0 +1,635 @@
+.guide-page {
+  padding: 1.25rem 0 3rem;
+  overflow-x: clip;
+}
+
+.guide-page [hidden] {
+  display: none !important;
+}
+
+.guide-wrap {
+  width: min(92rem, calc(100% - 2rem));
+  margin-inline: auto;
+}
+
+.guide-hero h1 {
+  margin: 0 0 0.6rem;
+  font-size: clamp(2rem, 4vw, 3.2rem);
+}
+
+.guide-hero p {
+  max-width: 48rem;
+  color: var(--ink-soft);
+}
+
+.guide-banner,
+.guide-card,
+.guide-panel {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+}
+
+.models-panel {
+  position: fixed;
+  top: 4.5rem;
+  right: 1rem;
+  z-index: 60;
+  width: min(28rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 6rem);
+  overflow: auto;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  display: grid;
+  gap: 0.55rem;
+}
+
+.models-panel label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.9rem;
+}
+
+.models-panel span {
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+.models-panel select {
+  width: 100%;
+  padding: 0.3rem 0.4rem;
+}
+
+.guide-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  align-items: center;
+  justify-content: space-between;
+  margin: 1rem 0;
+  padding: 0.85rem 1rem;
+}
+
+.guide-meter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.guide-layout {
+  display: grid;
+  grid-template-columns: minmax(14rem, 0.7fr) minmax(0, 1.5fr) minmax(16rem, 0.9fr);
+  gap: 0.9rem;
+}
+
+.guide-layout > * {
+  min-width: 0;
+}
+
+.guide-card,
+.guide-panel {
+  padding: 0.9rem 1rem 1rem;
+}
+
+.guide-card h2,
+.guide-panel h2 {
+  margin: 0 0 0.6rem;
+  font-size: 1.25rem;
+}
+
+.step-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.step-list li {
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.step-list li.is-current {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.step-list li.is-done {
+  color: var(--copper-text);
+}
+
+.guide-actions,
+.guide-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.8rem;
+}
+
+.guide-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.5rem;
+  padding: 0.35rem 0.75rem;
+  background: var(--ink);
+  color: var(--paper);
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.guide-btn.ghost {
+  background: transparent;
+  color: var(--ink);
+}
+
+.guide-btn:hover {
+  background: var(--copper);
+  border-color: var(--copper);
+  color: var(--on-copper);
+}
+
+.guide-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.gate-list {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0.8rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gate-list label {
+  display: flex;
+  gap: 0.55rem;
+  align-items: flex-start;
+}
+
+.coach-log,
+.event-log,
+.science-text {
+  min-height: 8rem;
+  max-height: 18rem;
+  overflow: auto;
+  padding: 0.7rem;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  white-space: pre-wrap;
+}
+
+.event-log {
+  font-family: ui-monospace, "Cascadia Code", "Source Code Pro", monospace;
+  font-size: 0.78rem;
+  max-height: 12rem;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.coach-input {
+  width: 100%;
+  min-height: 2.6rem;
+  margin-top: 0.6rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+.sim-toolbar,
+.sim-actions,
+.sim-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.sim-help,
+.sim-status {
+  margin: 0.55rem 0;
+  color: var(--ink-soft);
+  font-size: 0.95rem;
+}
+
+.sim-status[data-tone="fault"] {
+  color: #9a1f1f;
+  font-weight: 700;
+}
+
+.sim-status[data-tone="ok"] {
+  color: #1f6b3a;
+  font-weight: 700;
+}
+
+.sim-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.45rem;
+}
+
+.sim-stage {
+  position: relative;
+  margin-top: 0.55rem;
+}
+
+.sim-menu,
+.sim-wire-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.sim-menu {
+  margin-bottom: 0.45rem;
+}
+
+.sim-clear {
+  background: var(--copper);
+  border-color: var(--copper);
+  color: var(--on-copper);
+}
+
+.sim-clear:hover {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+
+.sim-pill {
+  margin-left: auto;
+  max-width: 18rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0.25rem 0.55rem;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  font-size: 0.82rem;
+}
+
+.sim-pill[data-tone="fault"] {
+  color: #9a1f1f;
+  border-color: #9a1f1f;
+}
+
+.sim-pill[data-tone="ok"] {
+  color: #1f6b3a;
+  border-color: #1f6b3a;
+}
+
+.sim-replace {
+  margin: 0.45rem 0;
+  padding: 0.65rem 0.7rem;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  display: grid;
+  gap: 0.45rem;
+}
+
+.sim-replace[hidden] {
+  display: none;
+}
+
+.sim-replace label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.9rem;
+}
+
+.sim-replace input[type="url"],
+.sim-replace input[type="text"],
+.sim-replace-result input {
+  width: 100%;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.sim-replace-slots,
+.sim-replace-tabs,
+.sim-replace-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.sim-replace [data-slot] {
+  max-width: 9.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sim-replace [data-slot].is-active {
+  border-color: var(--copper);
+}
+
+.sim-drop {
+  padding: 0.7rem;
+  border: 1px dashed var(--line);
+  cursor: pointer;
+}
+
+.sim-replace img {
+  max-width: 12rem;
+  max-height: 8rem;
+  object-fit: contain;
+}
+
+.sim-replace-warn {
+  color: #9a1f1f;
+  margin: 0.25rem 0;
+}
+
+.sim-replace-result {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.sim-wire-palette,
+.sim-coach-drawer {
+  margin: 0.45rem 0;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.sim-wire-palette p,
+.sim-coach-drawer p {
+  margin: 0 0 0.4rem;
+}
+
+.sim-shell.is-expanded {
+  position: fixed;
+  inset: 0.5rem;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: calc(100vw - 1rem);
+  height: calc(100vh - 1rem);
+  padding: 0.35rem;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
+}
+
+.sim-shell.is-expanded .sim-menu {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 0.28rem;
+  margin-bottom: 0.25rem;
+  min-height: 2.15rem;
+  max-height: 2.6rem;
+}
+
+.sim-shell.is-expanded .sim-menu .guide-btn {
+  min-height: 1.85rem;
+  padding: 0.12rem 0.34rem;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.sim-remove-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.sim-shell.is-expanded .sim-pill {
+  max-width: 12rem;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.sim-fix {
+  margin: 0.45rem 0;
+  padding: 0.65rem 0.7rem;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  display: grid;
+  gap: 0.45rem;
+}
+
+.sim-fix[hidden] {
+  display: none;
+}
+
+.sim-fix ul {
+  margin: 0.15rem 0 0.4rem 1.1rem;
+  padding: 0;
+}
+
+.sim-fix li {
+  margin: 0.15rem 0;
+}
+
+.sim-wireviz-badge {
+  display: inline-block;
+  width: fit-content;
+  padding: 0.15rem 0.45rem;
+  border: 1px solid var(--line);
+  font-size: 0.75rem;
+}
+
+.sim-wireviz-svg {
+  overflow: auto;
+  max-height: 22rem;
+  border: 1px solid var(--line);
+  background: #f7f1e8;
+}
+
+.sim-wireviz-svg svg {
+  display: block;
+  min-width: 100%;
+  height: auto;
+}
+
+.sim-wireviz-yaml {
+  margin: 0;
+  max-height: 16rem;
+  overflow: auto;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  background: #fffdf8;
+  font-size: 0.72rem;
+  white-space: pre;
+}
+
+.sim-shell.is-expanded .sim-wireviz {
+  max-width: min(42rem, 94vw);
+}
+
+.sim-shell.is-expanded .sim-wire-palette,
+.sim-shell.is-expanded .sim-replace,
+.sim-shell.is-expanded .sim-coach-drawer,
+.sim-shell.is-expanded .sim-fix,
+.sim-shell.is-expanded .sim-remove {
+
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 10;
+  max-width: min(26rem, 92vw);
+  max-height: calc(100% - 1rem);
+  overflow-y: auto;
+  margin: 0;
+  background: color-mix(in srgb, var(--paper) 92%, transparent);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+}
+
+.sim-shell.is-expanded .sim-help,
+.sim-shell.is-expanded .sim-status,
+.sim-shell.is-expanded .sim-toolbar {
+  display: none;
+}
+
+.sim-shell.is-expanded .sim-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  margin-top: 0;
+}
+
+.sim-shell.is-expanded .sim-canvas {
+  flex: 1 1 auto;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+}
+
+
+body.lab-expanded {
+  overflow: hidden;
+}
+
+.sim-canvas {
+  display: block;
+  width: 100%;
+  height: min(62vh, 560px);
+  background: #2a241c;
+  border: 1px solid var(--line);
+  cursor: grab;
+}
+
+.sim-tooltip {
+  position: absolute;
+  left: 0.75rem;
+  bottom: 0.75rem;
+  padding: 0.35rem 0.55rem;
+  background: rgba(20, 16, 12, 0.82);
+  color: #f3efe6;
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+
+.sim-fallback,
+.sim-fallback-pins {
+  margin-top: 0.55rem;
+}
+
+.sim-fallback-pins {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.sim-board {
+  fill: #e7d7b0;
+  stroke: #c2ae84;
+}
+
+.sim-title,
+.sim-part-label,
+.sim-pin text {
+  fill: #3c372f;
+  font-size: 11px;
+  font-family: "Source Sans 3 Variable", sans-serif;
+}
+
+.sim-esp { fill: #1f2933; }
+.sim-chip { fill: #4b5563; }
+.sim-max { fill: #1f6b4a; }
+.sim-res { fill: #c4a574; stroke: #7c5a32; }
+.sim-led { fill: #7a1f1f; stroke: #3c1010; }
+.sim-led.lit { fill: #ff4d4d; filter: drop-shadow(0 0 8px #ff6b6b); }
+.sim-led.fault { fill: #ffb703; }
+.sim-hvac { fill: #d9d3c7; stroke: #8a8175; }
+.sim-hvac.locked { fill: #cfc6b8; }
+.sim-hvac.live { fill: #f3c1b0; stroke: #9a3d22; }
+.sim-pwr { fill: #4b5563; }
+.sim-pwr.on { fill: #3ddc84; }
+.sim-ghost rect { fill: none; stroke: #8a8175; stroke-dasharray: 4 4; }
+.sim-ghost text { fill: #6b6258; text-anchor: middle; }
+.sim-pin circle { fill: #f7f1e4; stroke: #3c372f; cursor: pointer; }
+.sim-pin.is-selected circle { fill: #e7a07a; }
+.sim-pin text { text-anchor: middle; }
+.sim-pin.on-dark text { fill: #f7f1e4; }
+.sim-wire {
+  fill: none;
+  stroke: #9a3d22;
+  stroke-width: 3;
+  cursor: pointer;
+}
+
+.science-depths,
+.quiz-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0.6rem 0;
+}
+
+.quiz-item {
+  margin-top: 0.9rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--line);
+}
+
+.guide-offline {
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--copper);
+  color: var(--copper-text);
+}
+
+.intake-card {
+  margin: 1rem 0;
+}
+
+.intake-meta,
+.sim-note {
+  color: var(--ink-soft);
+}
+
+.sim-note a {
+  font-weight: 650;
+}
+
+@media (max-width: 1100px) {
+  .guide-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .sim-svg { background: #2a241c; }
+  .sim-board { fill: #3a3228; stroke: #5a4e40; }
+  .sim-title, .sim-part-label, .sim-pin text { fill: #f3efe6; }
+  .sim-status[data-tone="fault"] { color: #f0b89a; }
+  .sim-status[data-tone="ok"] { color: #8ee0b0; }
+}

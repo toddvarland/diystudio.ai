@@ -1,0 +1,65 @@
+{
+  "slug": "esphome-midea-xye",
+  "title": "ESPHome Midea XYE",
+  "sourceUrl": "https://github.com/HomeOps/ESPHome-Midea-XYE",
+  "sourceLabel": "HomeOps/ESPHome-Midea-XYE",
+  "summary": "Bench dry-run of the ESP32 + RS-485 adapter used for local Midea XYE control.",
+  "scopeNote": "This prototype covers the low-voltage bench assembly only. The HomeOps README lists an ESP8266 or ESP32, an RS-485 to TTL converter, and the indoor unit XYE/CCM bus. It does not publish a locked GPIO map. The pin numbers below are a labeled ESP32 DevKit example for this dry-run. Match your YAML, board, and dongle silkscreen before wiring real hardware.",
+  "examplePins": {
+    "board": "ESP32 DevKit",
+    "led": "GPIO2",
+    "rx": "GPIO16",
+    "tx": "GPIO17",
+    "direction": "GPIO4",
+    "uartBaud": 4800,
+    "logicVolts": 3.3
+  },
+  "bom": [
+    { "id": "esp32", "name": "ESP32 DevKit", "why": "Runs ESPHome and talks UART to the RS-485 adapter." },
+    { "id": "breadboard", "name": "Solderless breadboard", "why": "Lets you dry-run power and signal wires before the indoor unit." },
+    { "id": "led", "name": "5 mm LED", "why": "First proof that a GPIO can drive a load." },
+    { "id": "resistor", "name": "220 Ω resistor", "why": "Limits LED current so the GPIO and LED survive." },
+    { "id": "max485", "name": "MAX485 RS-485 module", "why": "Converts ESP32 UART to the differential XYE bus." },
+    { "id": "jumpers", "name": "Jumper wires", "why": "3.3 V, GND, TX, RX, and direction control." },
+    { "id": "usb", "name": "USB cable", "why": "Bench power only. Keep the air conditioner isolated." }
+  ],
+  "safety": [
+    {
+      "id": "hvac-mains",
+      "title": "The indoor unit is mains equipment",
+      "detail": "A Midea indoor unit contains mains AC. This dry-run never asks you to open a live unit or touch line voltage."
+    },
+    {
+      "id": "low-voltage-bench",
+      "title": "Bench work stays at USB / 3.3 V",
+      "detail": "Power the ESP32 from USB only while you place parts and land wires."
+    },
+    {
+      "id": "isolate-before-xye",
+      "title": "Isolate the air conditioner before XYE terminals",
+      "detail": "Unplug the unit or switch its breaker off, then confirm the indoor unit is dark, before any X/Y/E connection."
+    }
+  ],
+  "gates": [
+    {
+      "id": "understand-hvac-mains",
+      "label": "I understand the indoor unit has mains voltage and this dry-run stays on the bench until isolation is confirmed."
+    },
+    {
+      "id": "bench-usb-only",
+      "label": "I will power the ESP32 from USB only during bench wiring."
+    },
+    {
+      "id": "ac-isolated",
+      "label": "The air conditioner is unplugged or its breaker is off, and the indoor unit is dark."
+    }
+  ],
+  "scienceTopics": [
+    "led-current",
+    "led-polarity",
+    "logic-levels",
+    "uart-crossover",
+    "rs485-differential",
+    "hvac-isolation"
+  ]
+}

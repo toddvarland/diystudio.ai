@@ -1,0 +1,84 @@
+---
+import "../styles/guide.css";
+---
+
+<div class="guide-page" data-guide>
+  <div class="guide-wrap">
+    <header class="guide-hero">
+      <h1>Guide prototype</h1>
+      <p data-hero>
+        Start from a project card. The AI Guide asks what you want to do, then opens a
+        workspace for that card. No cloud account is required.
+      </p>
+    </header>
+
+    <p class="guide-offline" data-offline hidden></p>
+    <div class="models-panel" data-models-panel hidden></div>
+
+    <div class="guide-banner">
+      <div class="guide-meter">
+        <strong data-credits>100 local credits</strong>
+        <span data-coach-mode>Checking coach…</span>
+      </div>
+      <div class="guide-row">
+        <button type="button" class="guide-btn ghost" data-models>Models</button>
+        <button type="button" class="guide-btn ghost" data-topup>Top up mock credits</button>
+        <a class="guide-btn ghost" href="/">Back to projects</a>
+      </div>
+    </div>
+
+    <section class="guide-card intake-card" data-intake>
+      <h2 data-intake-title>AI Guide intake</h2>
+      <p data-intake-greeting></p>
+      <p class="intake-meta" data-intake-meta></p>
+      <div data-intake-question></div>
+      <div class="guide-row" data-intake-chips></div>
+      <input class="coach-input" data-intake-input placeholder="Or type your own answer" />
+      <div class="guide-actions">
+        <button type="button" class="guide-btn" data-intake-send>Use this answer</button>
+      </div>
+    </section>
+
+    <div class="guide-layout" data-workspace hidden>
+      <aside class="guide-card">
+        <h2>Steps</h2>
+        <ol class="step-list" data-steps></ol>
+      </aside>
+
+      <section class="guide-card">
+        <h2 data-step-title>Pre-flight</h2>
+        <p data-step-instruction></p>
+        <p class="sim-note" data-sim-note hidden></p>
+        <ul class="gate-list" data-gates></ul>
+        <div data-sim></div>
+        <div class="guide-actions">
+          <button type="button" class="guide-btn" data-done>Done</button>
+          <button type="button" class="guide-btn ghost" data-why>Why?</button>
+          <button type="button" class="guide-btn ghost" data-stuck>I'm stuck</button>
+          <button type="button" class="guide-btn ghost" data-science-open>Explain the Science</button>
+          <button type="button" class="guide-btn ghost" data-quiz-open>Quiz Me</button>
+        </div>
+        <p data-flow-status></p>
+      </section>
+
+      <aside class="guide-panel">
+        <h2>AI Guide</h2>
+        <div class="coach-log" data-coach>The mock coach works with zero API keys.</div>
+        <input class="coach-input" data-message placeholder="Ask about this step" />
+        <div class="guide-actions">
+          <button type="button" class="guide-btn" data-ask>Send</button>
+        </div>
+        <h2>GameState events</h2>
+        <pre class="event-log" data-events></pre>
+      </aside>
+    </div>
+
+    <section class="guide-card" data-science hidden></section>
+    <section class="guide-card" data-quiz hidden></section>
+  </div>
+</div>
+
+<script>
+  import { bootGuide } from "../scripts/guide/app";
+  bootGuide();
+</script>

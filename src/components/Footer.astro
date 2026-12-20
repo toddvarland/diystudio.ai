@@ -5,6 +5,9 @@ const year = new Date().getFullYear();
 const path = Astro.url.pathname;
 
 function current(href: string): "page" | undefined {
+  if (href === "/guide-prototype/") {
+    return path === href || path.startsWith("/guide/") ? "page" : undefined;
+  }
   return path === href ? "page" : undefined;
 }
 ---
@@ -18,6 +21,7 @@ function current(href: string): "page" | undefined {
     <nav aria-label="Footer">
       <a href="/about/" aria-current={current("/about/")}>About</a>
       <a href="/contribute/" aria-current={current("/contribute/")}>Contribute</a>
+      <a href="/guide-prototype/" aria-current={current("/guide-prototype/")}>Guide prototype</a>
       <a href={site.repo}>Source on GitHub</a>
     </nav>
     <p class="footer-note">{year}</p>

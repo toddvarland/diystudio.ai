@@ -1,0 +1,18 @@
+---
+import Base from "../../layouts/Base.astro";
+import GuideApp from "../../components/GuideApp.astro";
+---
+
+<Base
+  title="ESPHome Midea XYE guide prototype"
+  description="Local-first AI Guide intake and dry-run simulator for the ESPHome Midea XYE card."
+>
+    <GuideApp />
+  <script>
+    const url = new URL(window.location.href);
+    if (!url.searchParams.get("project")) {
+      url.searchParams.set("project", "esphome-midea-xye");
+      window.history.replaceState({}, "", url);
+    }
+  </script>
+</Base>

@@ -1,0 +1,12 @@
+name = "diystudio-guide-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-19"
+
+# Local D1/SQLite is created automatically by `wrangler dev`.
+# The database_id is a local placeholder. No Cloudflare account is required
+# to run this Worker on localhost.
+[[d1_databases]]
+binding = "DB"
+database_name = "diystudio-guide-local"
+database_id = "00000000-0000-4000-8000-000000000001"
+migrations_dir = "migrations"

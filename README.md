@@ -17,6 +17,8 @@ npm run dev
 
 Open http://localhost:4321.
 
+A local-first AI Guide and dry-run simulator prototype is documented in [LOCAL_PROTOTYPE.md](LOCAL_PROTOTYPE.md). After the Worker is running, open http://localhost:4321/guide-prototype/.
+
 ```bash
 npm run check
 npm run build

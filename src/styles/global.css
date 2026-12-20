@@ -433,7 +433,7 @@ a:hover {
 .project-grid > li {
   display: flex;
   min-width: 0;
-  aspect-ratio: 1;
+  min-height: 12rem;
 }
 
 .card {
@@ -452,15 +452,55 @@ a:hover {
   overflow: hidden;
 }
 
+.card-link {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.card:hover,
+.card:has(.card-link:focus-visible),
+.card:has(.card-guide:focus-visible) {
+  border-color: var(--copper);
+  color: inherit;
+}
+
+a.card-link:hover .card-title,
+a.card:hover .card-title {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.12em;
+}
+
 a.card:hover {
   border-color: var(--copper);
   color: inherit;
 }
 
-a.card:hover .card-title {
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.12em;
+.card-guide {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 1.7rem;
+  margin-top: 0.15rem;
+  padding: 0.15rem 0.35rem;
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+}
+
+.card-guide:hover {
+  background: var(--copper);
+  border-color: var(--copper);
+  color: var(--on-copper);
 }
 
 .card.is-placeholder {
@@ -860,6 +900,10 @@ tbody tr:last-child td {
 @media (max-width: 27rem) and (min-width: 23.5rem) {
   .project-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .project-grid > li {
+    min-height: 13.5rem;
   }
 }
 

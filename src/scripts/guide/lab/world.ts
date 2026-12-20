@@ -45,6 +45,7 @@ export interface LabCallbacks {
   onHover: (label: string | null) => void;
   onBreadboard?: (x: number, z: number) => void;
   onLayout?: (layout: Layout) => void;
+  onPointerHit?: (kind: string | null) => void;
 }
 
 export interface LabHandle {
@@ -312,6 +313,7 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
     pointerFromEvent(event);
     const found = hit();
     const data = hitData(found?.object);
+    callbacks.onPointerHit?.(data.kind ?? null);
     if (repositionMode) {
       if (data.kind === "pin") {
         const pinPart = LAB_PINS.find((item) => item.id === data.id)?.part;

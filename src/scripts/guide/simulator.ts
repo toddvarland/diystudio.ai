@@ -141,6 +141,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   let hvacLocked = true;
   let wiringMode = false;
   let repositionMode = false;
+  let repositionSelected = false;
   let replaceMode = false;
   let dualBoard = false;
   let dualManual = false;
@@ -272,6 +273,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   const palette = root.querySelector("[data-wire-palette]") as HTMLElement;
   const wireActions = root.querySelector("[data-wire-actions]") as HTMLElement;
   const coachPanel = root.querySelector("[data-coach-panel]") as HTMLElement;
+  const menuEl = root.querySelector(".sim-menu") as HTMLElement;
   const pill = root.querySelector("[data-pill]") as HTMLElement;
 
   for (const part of PARTS) {
@@ -324,7 +326,10 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   wireBtn.addEventListener("click", () => setWiringMode(!wiringMode));
   repositionBtn.addEventListener("click", () => setRepositionMode(!repositionMode));
   replaceBtn.addEventListener("click", () => setReplaceMode(!replaceMode));
-  fixBtn.addEventListener("click", () => void openFixDrawer());
+  fixBtn.addEventListener("click", () => {
+    if (!fixPanel.hidden) closeFixDrawer();
+    else void openFixDrawer();
+  });
   removeBtn.addEventListener("click", () => setRemoveMode(Boolean(removePanel.hidden)));
   removePanel.querySelector("[data-restore-all]")?.addEventListener("click", () => restoreAll());
   fixPanel.querySelector("[data-cancel-fix]")?.addEventListener("click", () => closeFixDrawer());
@@ -352,18 +357,30 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     clearHelpers(false);
   });
   root.querySelector("[data-coach-drawer]")?.addEventListener("click", () => {
-    coachPanel.hidden = !coachPanel.hidden;
-    refreshCoachDrawer();
+    const opening = coachPanel.hidden;
+    closeDrawers();
+    if (opening) {
+      coachPanel.hidden = false;
+      refreshCoachDrawer();
+    }
   });
   window.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
-    if (wiringMode) setWiringMode(false);
-    else if (repositionMode) setRepositionMode(false);
-    else if (replaceMode) setReplaceMode(false);
-    else if (!fixPanel.hidden) closeFixDrawer();
-    else if (!removePanel.hidden) setRemoveMode(false);
+    if (anyDrawerOpen()) closeDrawers();
     else if (expanded) setExpanded(false);
   });
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (!anyDrawerOpen()) return;
+      const path = event.composedPath();
+      if (path.includes(menuEl)) return;
+      if (openDrawers().some((drawer) => path.includes(drawer))) return;
+      if ((wiringMode || repositionMode) && path.includes(canvas)) return;
+      closeDrawers();
+    },
+    true,
+  );
   window.addEventListener("resize", () => lab?.resize());
 
   if (hasWebGL()) {
@@ -376,6 +393,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
           if (removed.includes(partId)) return;
           if (repositionMode) {
             if (!circuit.placed.includes(partId)) return;
+            repositionSelected = true;
             lab?.selectPart(partId);
             statusEl.textContent = `Selected ${partId}. Drag it, click the breadboard, or use Rotate / nudge.`;
             return;
@@ -394,6 +412,10 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
         onHover: (label) => {
           tooltipEl.hidden = !label;
           tooltipEl.textContent = label ?? "";
+        },
+        onPointerHit: (kind) => {
+          if (wiringMode && kind !== "pin" && kind !== "wire") closeDrawers();
+          if (repositionMode && kind !== "pin" && kind !== "part" && !(kind === "breadboard" && repositionSelected)) closeDrawers();
         },
       },
       audio,
@@ -425,11 +447,31 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     });
   }
 
+  function openDrawers(): HTMLElement[] {
+    return [palette, repositionPalette, replacePanel, removePanel, fixPanel, coachPanel].filter((drawer) => !drawer.hidden);
+  }
+
+  function anyDrawerOpen(): boolean {
+    return wiringMode || repositionMode || replaceMode || openDrawers().length > 0;
+  }
+
+  function closeDrawers() {
+    if (wiringMode) setWiringMode(false);
+    if (repositionMode) setRepositionMode(false);
+    if (replaceMode) setReplaceMode(false);
+    if (!removePanel.hidden) setRemoveMode(false);
+    if (!fixPanel.hidden) closeFixDrawer();
+    coachPanel.hidden = true;
+  }
+
   function setWiringMode(next: boolean) {
     wiringMode = next;
     if (next) {
       setRepositionMode(false);
       setReplaceMode(false);
+      if (!removePanel.hidden) setRemoveMode(false);
+      if (!fixPanel.hidden) closeFixDrawer();
+      coachPanel.hidden = true;
     }
     selectedPin = null;
     palette.hidden = !wiringMode;
@@ -439,13 +481,19 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
 
   function setRepositionMode(next: boolean) {
     repositionMode = next;
+    if (!next) repositionSelected = false;
     if (next && wiringMode) {
       wiringMode = false;
       palette.hidden = true;
       wireBtn.textContent = "Add Wiring";
       selectedPin = null;
     }
-    if (next) setReplaceMode(false);
+    if (next) {
+      setReplaceMode(false);
+      if (!removePanel.hidden) setRemoveMode(false);
+      if (!fixPanel.hidden) closeFixDrawer();
+      coachPanel.hidden = true;
+    }
     repositionPalette.hidden = !repositionMode;
     repositionBtn.textContent = repositionMode ? "Done Repositioning" : "Reposition Component";
     lab?.setRepositionMode(repositionMode);
@@ -618,6 +666,9 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
         repositionBtn.textContent = "Reposition Component";
         lab?.setRepositionMode(false);
       }
+      if (!removePanel.hidden) setRemoveMode(false);
+      if (!fixPanel.hidden) closeFixDrawer();
+      coachPanel.hidden = true;
     }
     replacePanel.hidden = !replaceMode;
     replaceBtn.textContent = replaceMode ? "Done Replacing" : "Replace Component";
@@ -887,6 +938,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   }
 
   async function openFixDrawer() {
+    closeDrawers();
     fixPanel.hidden = false;
     fixBtn.textContent = "Make Circuit Work";
     const status = fixPanel.querySelector("[data-fix-status]") as HTMLElement;
@@ -961,6 +1013,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   }
 
   function setRemoveMode(next: boolean) {
+    if (next) closeDrawers();
     removePanel.hidden = !next;
     removeBtn.textContent = next ? "Done Removing" : "Remove Component";
     if (next) renderRemoveDrawer();

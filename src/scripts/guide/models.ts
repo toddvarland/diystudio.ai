@@ -12,22 +12,27 @@ export interface ModelConfig {
 export interface ModelCatalog {
   defaultModel: string;
   openaiConnected: boolean;
+  anthropicConnected: boolean;
   provider: string;
-  models: Array<{ id: string; label: string }>;
+  models: Array<{ id: string; label: string; provider: "openai" | "anthropic" | "local" }>;
   defaults: ModelConfig;
 }
 
 const STORAGE_KEY = "diystudio-guide-models";
 
 export const FALLBACK_MODELS = [
-  { id: "gpt-6.3-astra", label: "GPT-6.3 Astra (Flagship reasoning & vision)" },
-  { id: "gpt-6.1-terra", label: "GPT-6.1 Terra (High capability)" },
-  { id: "gpt-6.1-sol", label: "GPT-6.1 Sol (Fast flagship)" },
-  { id: "gpt-5.5", label: "GPT-5.5 (Balanced reasoning & vision)" },
-  { id: "gpt-5.4-mini", label: "GPT-5.4 Mini (Fast & low-cost)" },
-  { id: "gpt-4.1", label: "GPT-4.1 (Fast non-reasoning)" },
-  { id: "gpt-4o-mini", label: "GPT-4o Mini (Ultra-low-cost)" },
-  { id: "local", label: "Local / Offline ($0)" },
+  { id: "gpt-6.3-astra", label: "GPT-6.3 Astra (Flagship reasoning & vision)", provider: "openai" },
+  { id: "gpt-6.1-terra", label: "GPT-6.1 Terra (High capability)", provider: "openai" },
+  { id: "gpt-6.1-sol", label: "GPT-6.1 Sol (Fast flagship)", provider: "openai" },
+  { id: "gpt-5.5", label: "GPT-5.5 (Balanced reasoning & vision)", provider: "openai" },
+  { id: "gpt-5.4-mini", label: "GPT-5.4 Mini (Fast & low-cost)", provider: "openai" },
+  { id: "gpt-4.1", label: "GPT-4.1 (Fast non-reasoning)", provider: "openai" },
+  { id: "gpt-4o-mini", label: "GPT-4o Mini (Ultra-low-cost)", provider: "openai" },
+  { id: "claude-fable-5-2", label: "Claude Fable 5.2 (Flagship reasoning & vision)", provider: "anthropic" },
+  { id: "claude-opus-5-5", label: "Claude Opus 5.5 (Agentic coding & knowledge work)", provider: "anthropic" },
+  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5 (Fast & smart)", provider: "anthropic" },
+  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5 (Fastest & lowest cost)", provider: "anthropic" },
+  { id: "local", label: "Local / Offline ($0)", provider: "local" },
 ];
 
 export function readModelConfig(): ModelConfig | null {

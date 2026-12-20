@@ -32,10 +32,13 @@ export function mountModelsUi(root: HTMLElement) {
   const render = () => {
     const config = configOrDefaults();
     const models = catalog?.models ?? FALLBACK_MODELS;
-    const options = models.map((model) => `<option value="${model.id}">${model.id} — ${model.label}</option>`).join("");
-    const status = catalog?.openaiConnected
-      ? "OpenAI is connected. The key stays on the local Worker and is never shown here."
-      : "No OpenAI key is set, so live model choices fall back to Local / Offline.";
+    const option = (model: { id: string; label: string }) => `<option value="${model.id}">${model.id} — ${model.label}</option>`;
+    const group = (provider: string, label: string) =>
+      `<optgroup label="${label}">${models.filter((model) => (model.provider ?? (model.id === "local" ? "local" : model.id.startsWith("claude-") ? "anthropic" : "openai")) === provider).map(option).join("")}</optgroup>`;
+    const options = `${group("openai", "OpenAI")}${group("anthropic", "Anthropic (Claude)")}${group("local", "Offline")}`;
+    const openai = catalog?.openaiConnected ? "Connected" : "Not set (add OPENAI_API_KEY to worker/.dev.vars)";
+    const anthropic = catalog?.anthropicConnected ? "Connected" : "Not set (add ANTHROPIC_API_KEY to worker/.dev.vars)";
+    const status = `OpenAI: ${openai} · Anthropic: ${anthropic}. Keys stay on the local Worker and are never shown here.`;
     panel.innerHTML = `
       <p data-models-status>${status} Provider: ${catalog?.provider ?? "local"}. Worker default: ${catalog?.defaultModel ?? "gpt-4o-mini"}.</p>
       <label>Apply to All

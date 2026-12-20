@@ -22,6 +22,8 @@ function assert(condition, message) {
 const models = await req("/api/guide/models");
 assert(models.status === 200, "models endpoint failed");
 assert(models.data.openaiConnected === false, "zero-key models endpoint must say OpenAI is not connected");
+assert(models.data.anthropicConnected === false, "zero-key models endpoint must say Anthropic is not connected");
+assert(models.data.models.some((item) => item.id === "claude-opus-5-5" && item.provider === "anthropic"), "curated model list missing Claude Opus");
 assert(models.data.models.some((item) => item.id === "gpt-6.3-astra"), "curated model list missing gpt-6.3-astra");
 assert(models.data.models.some((item) => item.id === "local"), "curated model list missing local");
 assert(!JSON.stringify(models.data).includes("sk-"), "models endpoint must not expose an API key");
@@ -269,6 +271,13 @@ const localFix = await req("/api/guide/make-circuit-work", {
 });
 assert(localFix.status === 200 && localFix.data.modelUsed === "local", "make-circuit-work model local must report modelUsed local");
 assert(localFix.data.source === "Local Circuit Guide", "make-circuit-work model local must use the local guide");
+
+const claudeFix = await req("/api/guide/make-circuit-work", {
+  method: "POST",
+  body: JSON.stringify({ model: "claude-opus-5-5", components: { esp32: { name: "ESP32", userReplaced: false } } }),
+});
+assert(claudeFix.status === 200 && claudeFix.data.modelUsed === "local", "claude model without ANTHROPIC_API_KEY must fall back locally");
+assert(String(claudeFix.data.summary).includes("ANTHROPIC_API_KEY"), "claude fallback must say ANTHROPIC_API_KEY is not configured");
 
 const coachLocal = await req("/api/coach", {
   method: "POST",

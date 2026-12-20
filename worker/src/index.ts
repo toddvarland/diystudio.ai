@@ -293,7 +293,7 @@ async function coachTurn(request: Request, env: Env): Promise<Response> {
     const message = error instanceof Error ? error.message : "unsupported model";
     return json({ error: message }, 400);
   }
-  const mode = chosen.local ? "mock" : coachMode(env);
+  const mode = chosen.local ? "mock" : chosen.provider === "anthropic" ? "anthropic" : "openai";
   const modelUsed = chosen.local ? "local" : chosen.model;
   const cost = coachCost(mode);
   const balance = await ledgerBalance(env.DB, sessionId);
@@ -319,8 +319,8 @@ async function coachTurn(request: Request, env: Env): Promise<Response> {
 
   const wantsSse = (request.headers.get("Accept") || "").includes("text/event-stream") || body.stream === true;
   if (mode === "mock") {
-    const text = mockCoach(state, userText, intent);
-    if (!wantsSse) return json({ text, state, mode, cost, modelUsed });
+    const text = `${mockCoach(state, userText, intent)}${chosen.note ? ` ${chosen.note}` : ""}`;
+    if (!wantsSse) return json({ text, state, mode, cost, modelUsed, note: chosen.note || undefined });
     return new Response(mockStream(text, modelUsed), {
       headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache" },
     });

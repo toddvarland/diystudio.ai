@@ -1,5 +1,5 @@
 import { coachMode } from "./coach.ts";
-import { resolveModel } from "./models.ts";
+import { anthropicText, extractJsonObject, resolveModel } from "./models.ts";
 import type { Env } from "./types.ts";
 
 export type BenchSlot = "esp32" | "max485" | "resistor" | "led";
@@ -88,7 +88,7 @@ export async function identifyComponent(env: Env, body: Record<string, unknown>)
   if (!mode) throw new Error("mode must be url or photo");
   const note = typeof body.note === "string" ? body.note.slice(0, 400) : "";
   const chosen = resolveModel(env, mode === "photo" ? "identifyPhoto" : "identifyUrl", body.model);
-  const visionAvailable = !chosen.local && coachMode(env) !== "mock";
+  const visionAvailable = !chosen.local && Boolean(env.OPENAI_API_KEY || env.ANTHROPIC_API_KEY);
   const modelUsed = chosen.local ? "local" : chosen.model;
 
   if (mode === "url") {
@@ -96,16 +96,21 @@ export async function identifyComponent(env: Env, body: Record<string, unknown>)
     const page = await readProductPage(rawUrl);
     const usable = page.fetched && !pageLooksUnusable(page.title, page.description, page.text);
     const evidence = [rawUrl, usable ? page.title : "", usable ? page.description : "", note].filter(Boolean).join("\n");
-    if (!usable && !chosen.local && env.OPENAI_API_KEY) {
+    if (!usable && !chosen.local && chosen.provider === "openai" && env.OPENAI_API_KEY) {
       const lookedUp = await webLookup(env, rawUrl, note, chosen.model);
       if (lookedUp) return withModel(finish(slot, lookedUp.slot, lookedUp, `OpenAI Web Lookup · ${chosen.model}`, true, "Identified by looking up the product URL after the retailer blocked a direct page read."), modelUsed);
+    }
+    if (!usable && !chosen.local && chosen.provider === "anthropic" && env.ANTHROPIC_API_KEY) {
+      const lookedUp = await anthropicWebLookup(env, rawUrl, note, chosen.model);
+      if (lookedUp) return withModel(finish(slot, lookedUp.slot, lookedUp, `Anthropic Web Lookup · ${chosen.model}`, true, "Identified by looking up the product URL after the retailer blocked a direct page read."), modelUsed);
     }
     if (!usable && !note.trim()) {
       return withModel(unidentified(slot, page.note || "The retailer blocked automated lookup, or the page had no product details. Paste the product title in the Note field, or attach a photo or screenshot."), modelUsed);
     }
     if (visionAvailable && usable) {
       const modeled = await askModel(env, evidence, null, chosen.model);
-      if (modeled) return withModel(finish(slot, modeled.slot, modeled, `${urlSource(env)} · ${chosen.model}`, true, "Identified from the product page text."), modelUsed);
+      const source = chosen.provider === "anthropic" ? `Anthropic URL Analysis · ${chosen.model}` : `${urlSource(env)} · ${chosen.model}`;
+      if (modeled) return withModel(finish(slot, modeled.slot, modeled, source, true, "Identified from the product page text."), modelUsed);
     }
     const parsed = classifyProduct(evidence);
     if (!parsed) {
@@ -132,7 +137,8 @@ export async function identifyComponent(env: Env, body: Record<string, unknown>)
 
   if (visionAvailable) {
     const modeled = await askModel(env, `${filename}\n${note}`, imageDataUrl, chosen.model);
-    if (modeled) return withModel(finish(slot, modeled.slot, modeled, `${photoSource(env)} · ${chosen.model}`, true, "Identified from the attached photo."), modelUsed);
+    const source = chosen.provider === "anthropic" ? `Anthropic Vision · ${chosen.model}` : `${photoSource(env)} · ${chosen.model}`;
+    if (modeled) return withModel(finish(slot, modeled.slot, modeled, source, true, "Identified from the attached photo."), modelUsed);
   }
 
   const parsed = classifyProduct(`${filename} ${note} ${hintText(hints)}`) ?? {
@@ -145,7 +151,9 @@ export async function identifyComponent(env: Env, body: Record<string, unknown>)
     parsed,
     "Local Heuristics",
     false,
-    "No vision API key is set in worker/.dev.vars, so this is a local best guess from the filename, photo color, aspect, and your note. It is not a vision-model identification.",
+    chosen.provider === "anthropic" && chosen.note
+      ? chosen.note
+      : "No vision API key is set in worker/.dev.vars, so this is a local best guess from the filename, photo color, aspect, and your note. It is not a vision-model identification.",
   );
   result.presets = presetsFor(slot);
   if (result.confidence === "high") result.confidence = "medium";
@@ -465,7 +473,7 @@ async function askModel(env: Env, text: string, imageDataUrl: string | null, mod
 }
 
 function parseModelJson(raw: string): { slot: BenchSlot; name: string; confidence: "high" | "medium" | "low"; specs: ComponentSpecs } | null {
-  const jsonText = raw.match(/\{[\s\S]*\}/)?.[0];
+  const jsonText = extractJsonObject(raw);
   if (!jsonText) return null;
   const parsed = JSON.parse(jsonText) as Record<string, unknown>;
   const slot = isBenchSlot(parsed.slot) ? parsed.slot : classifyProduct(`${parsed.name ?? ""} ${raw}`)?.slot;
@@ -511,9 +519,45 @@ async function webLookup(env: Env, url: string, note: string, model: string): Pr
   return null;
 }
 
+async function anthropicWebLookup(env: Env, url: string, note: string, model: string): Promise<{ slot: BenchSlot; name: string; confidence: "high" | "medium" | "low"; specs: ComponentSpecs } | null> {
+  const prompt = `Look up this exact product URL and identify the electronics part. Do not guess from a bench slot. Return only JSON with keys slot (esp32|max485|resistor|led), name, confidence, logicVoltage, pinCount, rowSpan, resistanceOhms, ledColor, pcbColor. URL: ${url}\nNote: ${note}`;
+  try {
+    const response = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "x-api-key": env.ANTHROPIC_API_KEY ?? "", "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model,
+        max_tokens: 700,
+        tools: [{ type: "web_search_20250305", name: "web_search" }],
+        messages: [{ role: "user", content: prompt }],
+      }),
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as { content?: Array<{ type?: string; text?: string }> };
+    return parseModelJson(anthropicText(data));
+  } catch {
+    return null;
+  }
+}
+
 async function complete(env: Env, prompt: string, imageDataUrl: string | null, model: string): Promise<string> {
+  if (model.startsWith("claude-")) {
+    const content: unknown[] = [{ type: "text", text: prompt }];
+    if (imageDataUrl) {
+      const match = imageDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+      if (match) content.unshift({ type: "image", source: { type: "base64", media_type: match[1], data: match[2] } });
+    }
+    const response = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "x-api-key": env.ANTHROPIC_API_KEY ?? "", "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
+      body: JSON.stringify({ model, max_tokens: 500, messages: [{ role: "user", content }] }),
+    });
+    if (!response.ok) throw new Error(`Anthropic ${response.status}`);
+    const data = (await response.json()) as { content?: Array<{ type?: string; text?: string }> };
+    return anthropicText(data);
+  }
   const mode = coachMode(env);
-  if (mode === "openai") {
+  if (mode === "openai" || env.OPENAI_API_KEY) {
     const content: unknown[] = [{ type: "text", text: prompt }];
     if (imageDataUrl) content.push({ type: "image_url", image_url: { url: imageDataUrl } });
     const response = await fetch("https://api.openai.com/v1/chat/completions", {

@@ -1,4 +1,4 @@
-import { resolveModel } from "./models.ts";
+import { anthropicText, extractJsonObject, resolveModel } from "./models.ts";
 import type { Env } from "./types";
 
 export type BenchSlot = "esp32" | "max485" | "resistor" | "led";
@@ -264,9 +264,16 @@ function workingWires(shifted: boolean, acMarkedLive: boolean): FixWire[] {
 export async function makeCircuitWork(env: Env, body: MakeCircuitRequest): Promise<FixPlan> {
   const chosen = resolveModel(env, "makeCircuitWork", body.model);
   const local = localFixPlan(body);
-  if (chosen.local) return { ...local, modelUsed: "local", source: "Local Circuit Guide" };
+  if (chosen.local) {
+    return {
+      ...local,
+      modelUsed: "local",
+      source: "Local Circuit Guide",
+      summary: chosen.note ? `${local.summary} ${chosen.note}` : local.summary,
+    };
+  }
   try {
-    const guided = await openAiFixPlan(env, body, local, chosen.model);
+    const guided = chosen.provider === "anthropic" ? await anthropicFixPlan(env, body, local, chosen.model) : await openAiFixPlan(env, body, local, chosen.model);
     const helpers = guided.addComponents.filter((item) => item?.id && Array.isArray(item.pins) && item.pins.length > 0);
     const removed = new Set(body.removed ?? []);
     const keptHelpers = (helpers.length ? helpers : local.addComponents).filter((item) => !removed.has(item.id));
@@ -276,7 +283,7 @@ export async function makeCircuitWork(env: Env, body: MakeCircuitRequest): Promi
         addComponents: keptHelpers,
         replaceComponents: guided.replaceComponents.filter((item) => !removed.has(item.slot)),
         wires: guided.wires.filter((wire) => !wireTouchesRemoved(wire, removed)),
-        source: `OpenAI AI Guide · ${chosen.model}`,
+        source: `${chosen.provider === "anthropic" ? "Anthropic AI Guide" : "OpenAI AI Guide"} · ${chosen.model}`,
         modelUsed: chosen.model,
       },
       body.components,
@@ -284,6 +291,51 @@ export async function makeCircuitWork(env: Env, body: MakeCircuitRequest): Promi
   } catch {
     return local;
   }
+}
+
+async function anthropicFixPlan(env: Env, body: MakeCircuitRequest, local: FixPlan, model: string): Promise<FixPlan> {
+  const response = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": env.ANTHROPIC_API_KEY ?? "", "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model,
+      max_tokens: 1200,
+      system:
+        "You are the DIY Studio AI Guide for a 3.3 V ESP32 RS-485 bench. Return only JSON with keys summary, preservedSlots, addComponents, replaceComponents, wires. Never replace, rename, or move a slot whose userReplaced flag is true. If both the controller and a 5 V transceiver were user-replaced, add a 3.3V/5V logic level shifter instead of changing either part. You may replace only unlocked slots. Wires must use existing pin ids or the pin ids of added helper components. Do not invent mains wiring.",
+      messages: [
+        {
+          role: "user",
+          content: JSON.stringify({
+            projectGoal: body.projectGoal ?? "ESPHome Midea XYE bench",
+            components: body.components ?? {},
+            layout: body.layout ?? {},
+            dualBoard: Boolean(body.dualBoard),
+            wires: body.wires ?? [],
+            placed: body.placed ?? [],
+            removed: body.removed ?? [],
+            acMarkedLive: Boolean(body.acMarkedLive),
+            localPlan: local,
+          }),
+        },
+      ],
+    }),
+  });
+  if (!response.ok) throw new Error(`Anthropic ${response.status}`);
+  const data = (await response.json()) as { content?: Array<{ type?: string; text?: string }> };
+  const jsonText = extractJsonObject(anthropicText(data));
+  const parsed = JSON.parse(jsonText || "{}") as Partial<FixPlan>;
+  if (!parsed.summary || !Array.isArray(parsed.wires) || parsed.wires.length === 0) {
+    throw new Error("Anthropic fix plan was incomplete");
+  }
+  return {
+    summary: String(parsed.summary),
+    preservedSlots: local.preservedSlots,
+    addComponents: Array.isArray(parsed.addComponents) ? parsed.addComponents : local.addComponents,
+    replaceComponents: Array.isArray(parsed.replaceComponents) ? parsed.replaceComponents : [],
+    wires: parsed.wires,
+    source: "Anthropic AI Guide",
+    modelUsed: model,
+  };
 }
 
 async function openAiFixPlan(env: Env, body: MakeCircuitRequest, local: FixPlan, model: string): Promise<FixPlan> {

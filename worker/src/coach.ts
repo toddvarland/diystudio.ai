@@ -159,7 +159,7 @@ export async function liveCoach(
 ): Promise<ReadableStream<Uint8Array>> {
   const prompt = buildPrompt(state, userText, intent);
   if (mode === "openai") return streamOpenAI(env, prompt.prefix, prompt.user, model);
-  if (mode === "anthropic") return streamAnthropic(env, prompt.prefix, prompt.user);
+  if (mode === "anthropic") return streamAnthropic(env, prompt.prefix, prompt.user, model);
   return streamOllama(env, prompt.prefix, prompt.user);
 }
 
@@ -217,8 +217,8 @@ async function streamOpenAI(env: Env, prefix: string, user: string, requested?: 
   return sseFromOpenAI(response.body);
 }
 
-async function streamAnthropic(env: Env, prefix: string, user: string): Promise<ReadableStream<Uint8Array>> {
-  const model = env.LLM_MODEL || "claude-sonnet-5-5";
+async function streamAnthropic(env: Env, prefix: string, user: string, requested?: string): Promise<ReadableStream<Uint8Array>> {
+  const model = requested || env.LLM_MODEL || "claude-sonnet-5-5";
   const response = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {

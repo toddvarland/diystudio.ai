@@ -83,6 +83,7 @@ export async function makeCircuitWork(payload: Record<string, unknown>) {
     replaceComponents: Array<{ slot: string; name: string; reason: string; specs: Record<string, string | number> }>;
     wires: Array<{ from: string; to: string }>;
     source: string;
+    modelUsed?: string;
   }>("/api/guide/make-circuit-work", {
     method: "POST",
     body: JSON.stringify(payload),
@@ -133,11 +134,12 @@ export async function askCoach(
   message: string,
   intent: string,
   onToken: (text: string) => void,
-): Promise<void> {
+  model?: string,
+): Promise<string | null> {
   const response = await fetch(`${API_BASE}/api/coach`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-    body: JSON.stringify({ sessionId, message, intent, stream: true }),
+    body: JSON.stringify({ sessionId, message, intent, stream: true, model }),
   });
   if (response.status === 402) {
     throw Object.assign(new Error("not enough credits"), { status: 402 });
@@ -149,6 +151,7 @@ export async function askCoach(
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let modelUsed: string | null = null;
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -158,11 +161,13 @@ export async function askCoach(
     for (const part of parts) {
       const line = part.split("\n").find((item) => item.startsWith("data:"));
       if (!line) continue;
-      const payload = JSON.parse(line.slice(5).trim()) as { type: string; text?: string; message?: string };
+      const payload = JSON.parse(line.slice(5).trim()) as { type: string; text?: string; message?: string; modelUsed?: string };
+      if (payload.type === "meta" && payload.modelUsed) modelUsed = payload.modelUsed;
       if (payload.type === "token" && payload.text) onToken(payload.text);
       if (payload.type === "error") throw new Error(payload.message || "coach failed");
     }
   }
+  return modelUsed;
 }
 
 export async function explainScience(topic: string, depth: string, sessionId: string) {

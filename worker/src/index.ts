@@ -16,6 +16,7 @@ import {
 import { evaluateCircuit, stepCircuitReady } from "./circuit";
 import { coachCost, coachMode, liveCoach, mockCoach, mockStream } from "./coach";
 import { identifyComponent } from "./identify";
+import { modelsPayload, resolveModel } from "./models";
 import { makeCircuitWork, type MakeCircuitRequest } from "./makeCircuit";
 import { allGateIds, CATALOG, pathStartStep, resolveProject } from "./catalog";
 import { nextStepId, stepById } from "./project";
@@ -85,6 +86,10 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
       questions: project.questions,
       coach: coachMode(env),
     });
+  }
+
+  if (url.pathname === "/api/guide/models" && request.method === "GET") {
+    return json(modelsPayload(env));
   }
 
   if (url.pathname === "/api/guide/identify-component" && request.method === "POST") {
@@ -281,7 +286,15 @@ async function coachTurn(request: Request, env: Env): Promise<Response> {
   const row = await getSession(env.DB, sessionId);
   if (!row) return json({ error: "session not found" }, 404);
   const state = await hydrate(env.DB, row.game_state, sessionId);
-  const mode = coachMode(env);
+  let chosen;
+  try {
+    chosen = resolveModel(env, "guide", body.model);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "unsupported model";
+    return json({ error: message }, 400);
+  }
+  const mode = chosen.local ? "mock" : coachMode(env);
+  const modelUsed = chosen.local ? "local" : chosen.model;
   const cost = coachCost(mode);
   const balance = await ledgerBalance(env.DB, sessionId);
   if (balance < cost) {
@@ -307,19 +320,19 @@ async function coachTurn(request: Request, env: Env): Promise<Response> {
   const wantsSse = (request.headers.get("Accept") || "").includes("text/event-stream") || body.stream === true;
   if (mode === "mock") {
     const text = mockCoach(state, userText, intent);
-    if (!wantsSse) return json({ text, state, mode, cost });
-    return new Response(mockStream(text), {
+    if (!wantsSse) return json({ text, state, mode, cost, modelUsed });
+    return new Response(mockStream(text, modelUsed), {
       headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache" },
     });
   }
 
   try {
-    const stream = await liveCoach(env, mode, state, userText, intent);
+    const stream = await liveCoach(env, mode, state, userText, intent, chosen.model);
     if (!wantsSse) {
       const text = await readStreamText(stream);
-      return json({ text, state, mode, cost });
+      return json({ text, state, mode, cost, modelUsed });
     }
-    return new Response(stream, {
+    return new Response(withModelMeta(stream, modelUsed), {
       headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache" },
     });
   } catch (error) {
@@ -490,6 +503,22 @@ function incompleteStepMessage(stepId: string, circuit: { placed: string[]; usbP
     default:
       return "This step is not complete on the bench yet.";
   }
+}
+
+function withModelMeta(stream: ReadableStream<Uint8Array>, modelUsed: string): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  const reader = stream.getReader();
+  return new ReadableStream({
+    async start(controller) {
+      controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "meta", modelUsed })}\n\n`));
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        controller.enqueue(value);
+      }
+      controller.close();
+    },
+  });
 }
 
 function json(data: unknown, status = 200): Response {

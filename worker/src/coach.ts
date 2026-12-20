@@ -1,6 +1,6 @@
-import { resolveProject } from "./catalog";
-import { stepById } from "./project";
-import type { Depth, Env, GameState } from "./types";
+import { resolveProject } from "./catalog.ts";
+import { stepById } from "./project.ts";
+import type { Depth, Env, GameState } from "./types.ts";
 
 export type CoachMode = "mock" | "openai" | "anthropic" | "ollama";
 
@@ -155,18 +155,20 @@ export async function liveCoach(
   state: GameState,
   userText: string,
   intent: string,
+  model?: string,
 ): Promise<ReadableStream<Uint8Array>> {
   const prompt = buildPrompt(state, userText, intent);
-  if (mode === "openai") return streamOpenAI(env, prompt.prefix, prompt.user);
+  if (mode === "openai") return streamOpenAI(env, prompt.prefix, prompt.user, model);
   if (mode === "anthropic") return streamAnthropic(env, prompt.prefix, prompt.user);
   return streamOllama(env, prompt.prefix, prompt.user);
 }
 
-function sseStream(chunks: AsyncIterable<string>): ReadableStream<Uint8Array> {
+function sseStream(chunks: AsyncIterable<string>, modelUsed?: string): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   return new ReadableStream({
     async start(controller) {
       try {
+        if (modelUsed) controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "meta", modelUsed })}\n\n`));
         for await (const text of chunks) {
           controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "token", text })}\n\n`));
         }
@@ -181,7 +183,7 @@ function sseStream(chunks: AsyncIterable<string>): ReadableStream<Uint8Array> {
   });
 }
 
-export function mockStream(text: string): ReadableStream<Uint8Array> {
+export function mockStream(text: string, modelUsed = "local"): ReadableStream<Uint8Array> {
   const words = text.split(/(\s+)/);
   async function* gen() {
     for (const word of words) {
@@ -189,11 +191,11 @@ export function mockStream(text: string): ReadableStream<Uint8Array> {
       await new Promise((resolve) => setTimeout(resolve, 12));
     }
   }
-  return sseStream(gen());
+  return sseStream(gen(), modelUsed);
 }
 
-async function streamOpenAI(env: Env, prefix: string, user: string): Promise<ReadableStream<Uint8Array>> {
-  const model = env.LLM_MODEL || "gpt-6.1-terra";
+async function streamOpenAI(env: Env, prefix: string, user: string, requested?: string): Promise<ReadableStream<Uint8Array>> {
+  const model = requested || env.LLM_MODEL || "gpt-6.1-terra";
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: {

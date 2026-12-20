@@ -1,5 +1,6 @@
-import { coachMode } from "./coach";
-import type { Env } from "./types";
+import { coachMode } from "./coach.ts";
+import { resolveModel } from "./models.ts";
+import type { Env } from "./types.ts";
 
 export type BenchSlot = "esp32" | "max485" | "resistor" | "led";
 export type IdentifySource =
@@ -29,7 +30,8 @@ export interface IdentifyResult {
   name: string;
   category: string;
   confidence: "high" | "medium" | "low";
-  source: IdentifySource;
+  source: IdentifySource | string;
+  modelUsed?: string;
   specs: ComponentSpecs;
   warnings: string[];
   message: string;
@@ -85,35 +87,40 @@ export async function identifyComponent(env: Env, body: Record<string, unknown>)
   const mode = body.mode === "photo" ? "photo" : body.mode === "url" ? "url" : null;
   if (!mode) throw new Error("mode must be url or photo");
   const note = typeof body.note === "string" ? body.note.slice(0, 400) : "";
-  const visionAvailable = coachMode(env) !== "mock";
+  const chosen = resolveModel(env, mode === "photo" ? "identifyPhoto" : "identifyUrl", body.model);
+  const visionAvailable = !chosen.local && coachMode(env) !== "mock";
+  const modelUsed = chosen.local ? "local" : chosen.model;
 
   if (mode === "url") {
     const rawUrl = typeof body.url === "string" ? body.url.trim() : "";
     const page = await readProductPage(rawUrl);
     const usable = page.fetched && !pageLooksUnusable(page.title, page.description, page.text);
     const evidence = [rawUrl, usable ? page.title : "", usable ? page.description : "", note].filter(Boolean).join("\n");
-    if (!usable && env.OPENAI_API_KEY) {
-      const lookedUp = await webLookup(env, rawUrl, note);
-      if (lookedUp) return finish(slot, lookedUp.slot, lookedUp, "OpenAI Web Lookup", true, "Identified by looking up the product URL after the retailer blocked a direct page read.");
+    if (!usable && !chosen.local && env.OPENAI_API_KEY) {
+      const lookedUp = await webLookup(env, rawUrl, note, chosen.model);
+      if (lookedUp) return withModel(finish(slot, lookedUp.slot, lookedUp, `OpenAI Web Lookup · ${chosen.model}`, true, "Identified by looking up the product URL after the retailer blocked a direct page read."), modelUsed);
     }
     if (!usable && !note.trim()) {
-      return unidentified(slot, page.note || "The retailer blocked automated lookup, or the page had no product details. Paste the product title in the Note field, or attach a photo or screenshot.");
+      return withModel(unidentified(slot, page.note || "The retailer blocked automated lookup, or the page had no product details. Paste the product title in the Note field, or attach a photo or screenshot."), modelUsed);
     }
     if (visionAvailable && usable) {
-      const modeled = await askModel(env, evidence, null);
-      if (modeled) return finish(slot, modeled.slot, modeled, urlSource(env), true, "Identified from the product page text.");
+      const modeled = await askModel(env, evidence, null, chosen.model);
+      if (modeled) return withModel(finish(slot, modeled.slot, modeled, `${urlSource(env)} · ${chosen.model}`, true, "Identified from the product page text."), modelUsed);
     }
     const parsed = classifyProduct(evidence);
     if (!parsed) {
       return unidentified(slot, "The product page could not be read, and the URL plus note do not name a bench part. Paste the product title in the Note field, or attach a photo.");
     }
-    return finish(
-      slot,
-      parsed.slot,
-      parsed,
-      usable ? "URL Metadata" : "Local Heuristics",
-      visionAvailable,
-      usable ? "Identified from the product URL and page metadata." : "The product page could not be fetched, so this guess uses your note.",
+    return withModel(
+      finish(
+        slot,
+        parsed.slot,
+        parsed,
+        usable ? "URL Metadata" : "Local Heuristics",
+        visionAvailable,
+        usable ? "Identified from the product URL and page metadata." : "The product page could not be fetched, so this guess uses your note.",
+      ),
+      modelUsed,
     );
   }
 
@@ -124,8 +131,8 @@ export async function identifyComponent(env: Env, body: Record<string, unknown>)
   const hints = body.imageHints && typeof body.imageHints === "object" ? (body.imageHints as Record<string, unknown>) : {};
 
   if (visionAvailable) {
-    const modeled = await askModel(env, `${filename}\n${note}`, imageDataUrl);
-    if (modeled) return finish(slot, modeled.slot, modeled, photoSource(env), true, "Identified from the attached photo.");
+    const modeled = await askModel(env, `${filename}\n${note}`, imageDataUrl, chosen.model);
+    if (modeled) return withModel(finish(slot, modeled.slot, modeled, `${photoSource(env)} · ${chosen.model}`, true, "Identified from the attached photo."), modelUsed);
   }
 
   const parsed = classifyProduct(`${filename} ${note} ${hintText(hints)}`) ?? {
@@ -142,14 +149,18 @@ export async function identifyComponent(env: Env, body: Record<string, unknown>)
   );
   result.presets = presetsFor(slot);
   if (result.confidence === "high") result.confidence = "medium";
-  return result;
+  return withModel(result, modelUsed);
+}
+
+function withModel(result: IdentifyResult, modelUsed: string): IdentifyResult {
+  return { ...result, modelUsed };
 }
 
 function finish(
   selectedSlot: BenchSlot,
   identifiedSlot: BenchSlot,
   parsed: { name: string; confidence: "high" | "medium" | "low"; specs: ComponentSpecs },
-  source: IdentifySource,
+  source: IdentifySource | string,
   visionAvailable: boolean,
   message: string,
 ): IdentifyResult {
@@ -443,10 +454,10 @@ async function fetchPublic(start: URL, timeoutMs = 4000): Promise<string> {
   throw new Error("too many redirects");
 }
 
-async function askModel(env: Env, text: string, imageDataUrl: string | null): Promise<{ slot: BenchSlot; name: string; confidence: "high" | "medium" | "low"; specs: ComponentSpecs } | null> {
+async function askModel(env: Env, text: string, imageDataUrl: string | null, model: string): Promise<{ slot: BenchSlot; name: string; confidence: "high" | "medium" | "low"; specs: ComponentSpecs } | null> {
   const prompt = `Identify what this electronics product actually is. Do not assume it matches any bench slot. Return only JSON with keys slot (esp32|max485|resistor|led), name, confidence (high|medium|low), logicVoltage, pinCount, rowSpan, resistanceOhms, ledColor, pcbColor. Use null for unknown specs. An RS-485 or TTL-to-RS485 converter belongs in slot max485. For an ESP32, pinCount means pins per side, not the total of both header rows: 15 for a 30-pin DevKit, 19 for a 38-pin DevKit, and 22 for a 44-pin ESP32-S3. rowSpan is the breadboard pitch count between the two header rows. If the product cannot be identified from the evidence, set confidence to low and do not invent a part. Context:\n${text.slice(0, 3500)}`;
   try {
-    const raw = await complete(env, prompt, imageDataUrl);
+    const raw = await complete(env, prompt, imageDataUrl, model);
     return parseModelJson(raw);
   } catch {
     return null;
@@ -475,7 +486,7 @@ function parseModelJson(raw: string): { slot: BenchSlot; name: string; confidenc
   };
 }
 
-async function webLookup(env: Env, url: string, note: string): Promise<{ slot: BenchSlot; name: string; confidence: "high" | "medium" | "low"; specs: ComponentSpecs } | null> {
+async function webLookup(env: Env, url: string, note: string, model: string): Promise<{ slot: BenchSlot; name: string; confidence: "high" | "medium" | "low"; specs: ComponentSpecs } | null> {
   const prompt = `Look up this exact product URL and identify the electronics part. Do not guess from a bench slot. Return only JSON with keys slot (esp32|max485|resistor|led), name, confidence, logicVoltage, pinCount, rowSpan, resistanceOhms, ledColor, pcbColor. URL: ${url}\nNote: ${note}`;
   for (const tool of ["web_search", "web_search_preview"]) {
     try {
@@ -483,7 +494,7 @@ async function webLookup(env: Env, url: string, note: string): Promise<{ slot: B
         method: "POST",
         headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: env.LLM_MODEL || "gpt-4.1",
+          model,
           tools: [{ type: tool }],
           input: prompt,
         }),
@@ -500,7 +511,7 @@ async function webLookup(env: Env, url: string, note: string): Promise<{ slot: B
   return null;
 }
 
-async function complete(env: Env, prompt: string, imageDataUrl: string | null): Promise<string> {
+async function complete(env: Env, prompt: string, imageDataUrl: string | null, model: string): Promise<string> {
   const mode = coachMode(env);
   if (mode === "openai") {
     const content: unknown[] = [{ type: "text", text: prompt }];
@@ -508,7 +519,7 @@ async function complete(env: Env, prompt: string, imageDataUrl: string | null): 
     const response = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
       headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: env.LLM_MODEL || "gpt-4o-mini", messages: [{ role: "user", content }] }),
+      body: JSON.stringify({ model, messages: [{ role: "user", content }] }),
     });
     if (!response.ok) throw new Error(`OpenAI ${response.status}`);
     const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };

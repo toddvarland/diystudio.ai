@@ -1,3 +1,4 @@
+import { resolveModel } from "./models.ts";
 import type { Env } from "./types";
 
 export type BenchSlot = "esp32" | "max485" | "resistor" | "led";
@@ -47,7 +48,8 @@ export interface FixPlan {
   addComponents: AddedComponent[];
   replaceComponents: Replacement[];
   wires: FixWire[];
-  source: "OpenAI AI Guide" | "Local Circuit Guide";
+  source: string;
+  modelUsed: string;
 }
 
 export interface MakeCircuitRequest {
@@ -59,6 +61,7 @@ export interface MakeCircuitRequest {
   placed?: string[];
   removed?: string[];
   acMarkedLive?: boolean;
+  model?: string;
 }
 
 const SLOTS: BenchSlot[] = ["esp32", "max485", "resistor", "led"];
@@ -197,6 +200,7 @@ export function localFixPlan(input: MakeCircuitRequest): FixPlan {
       replaceComponents,
       wires,
       source: "Local Circuit Guide",
+      modelUsed: "local",
     },
     components,
   );
@@ -258,10 +262,11 @@ function workingWires(shifted: boolean, acMarkedLive: boolean): FixWire[] {
 }
 
 export async function makeCircuitWork(env: Env, body: MakeCircuitRequest): Promise<FixPlan> {
+  const chosen = resolveModel(env, "makeCircuitWork", body.model);
   const local = localFixPlan(body);
-  if (!env.OPENAI_API_KEY) return local;
+  if (chosen.local) return { ...local, modelUsed: "local", source: "Local Circuit Guide" };
   try {
-    const guided = await openAiFixPlan(env, body, local);
+    const guided = await openAiFixPlan(env, body, local, chosen.model);
     const helpers = guided.addComponents.filter((item) => item?.id && Array.isArray(item.pins) && item.pins.length > 0);
     const removed = new Set(body.removed ?? []);
     const keptHelpers = (helpers.length ? helpers : local.addComponents).filter((item) => !removed.has(item.id));
@@ -271,7 +276,8 @@ export async function makeCircuitWork(env: Env, body: MakeCircuitRequest): Promi
         addComponents: keptHelpers,
         replaceComponents: guided.replaceComponents.filter((item) => !removed.has(item.slot)),
         wires: guided.wires.filter((wire) => !wireTouchesRemoved(wire, removed)),
-        source: "OpenAI AI Guide",
+        source: `OpenAI AI Guide · ${chosen.model}`,
+        modelUsed: chosen.model,
       },
       body.components,
     );
@@ -280,12 +286,12 @@ export async function makeCircuitWork(env: Env, body: MakeCircuitRequest): Promi
   }
 }
 
-async function openAiFixPlan(env: Env, body: MakeCircuitRequest, local: FixPlan): Promise<FixPlan> {
+async function openAiFixPlan(env: Env, body: MakeCircuitRequest, local: FixPlan, model: string): Promise<FixPlan> {
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      model: env.LLM_MODEL || "gpt-4o-mini",
+      model,
       response_format: { type: "json_object" },
       messages: [
         {
@@ -322,5 +328,6 @@ async function openAiFixPlan(env: Env, body: MakeCircuitRequest, local: FixPlan)
     replaceComponents: Array.isArray(parsed.replaceComponents) ? parsed.replaceComponents : [],
     wires: parsed.wires,
     source: "OpenAI AI Guide",
+    modelUsed: model,
   };
 }

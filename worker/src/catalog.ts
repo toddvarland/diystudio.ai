@@ -1,6 +1,6 @@
-import { STEPS as MIDEA_STEPS } from "./project";
-import { QUIZ } from "./quiz";
-import { SCIENCE } from "./science";
+import { STEPS as MIDEA_STEPS } from "./project.ts";
+import { QUIZ } from "./quiz.ts";
+import { SCIENCE } from "./science.ts";
 
 export interface GuideQuestion {
   id: string;

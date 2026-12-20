@@ -16,6 +16,8 @@ import {
   topUp,
 } from "./api";
 import { mountSimulator, type SimulatorHandle } from "./simulator";
+import { modelFor } from "./models";
+import { mountModelsUi } from "./modelsUi";
 import type { GameState, GuideProject, StepDef } from "./types";
 
 const DEFAULT_PROJECT = "esphome-midea-xye";
@@ -23,6 +25,7 @@ const DEFAULT_PROJECT = "esphome-midea-xye";
 export async function bootGuide() {
   const root = document.querySelector("[data-guide]") as HTMLElement | null;
   if (!root) return;
+  mountModelsUi(root);
 
   const els = {
     offline: root.querySelector("[data-offline]") as HTMLElement,
@@ -248,9 +251,10 @@ export async function bootGuide() {
     coachBusy = true;
     els.coach.textContent = "";
     try {
-      await askCoach(state.sessionId, message, intent, (token) => {
+      const modelUsed = await askCoach(state.sessionId, message, intent, (token) => {
         els.coach.textContent += token;
-      });
+      }, modelFor("guide"));
+      if (modelUsed) els.coachMode.textContent = `Coach model: ${modelUsed}`;
       const refreshed = await refreshSession(state.sessionId);
       state = refreshed.state;
       renderCredits();

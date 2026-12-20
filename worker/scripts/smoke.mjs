@@ -19,6 +19,13 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+const models = await req("/api/guide/models");
+assert(models.status === 200, "models endpoint failed");
+assert(models.data.openaiConnected === false, "zero-key models endpoint must say OpenAI is not connected");
+assert(models.data.models.some((item) => item.id === "gpt-6.3-astra"), "curated model list missing gpt-6.3-astra");
+assert(models.data.models.some((item) => item.id === "local"), "curated model list missing local");
+assert(!JSON.stringify(models.data).includes("sk-"), "models endpoint must not expose an API key");
+
 const health = await req("/health");
 assert(health.status === 200 && health.data.ok, "health failed");
 assert(health.data.coach === "mock", "expected mock coach with zero keys");
@@ -151,6 +158,32 @@ const photoIdentify = await req("/api/guide/identify-component", {
 });
 assert(photoIdentify.status === 200, "photo identify failed");
 assert(photoIdentify.data.source === "Local Heuristics", "zero-key photo must not claim a vision call");
+assert(photoIdentify.data.modelUsed === "local", "zero-key photo must report modelUsed local");
+
+const localPhoto = await req("/api/guide/identify-component", {
+  method: "POST",
+  body: JSON.stringify({
+    slot: "led",
+    mode: "photo",
+    model: "local",
+    filename: "green-led.jpg",
+    note: "green LED",
+    imageDataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  }),
+});
+assert(localPhoto.status === 200 && localPhoto.data.modelUsed === "local", "photo model local must stay local");
+
+const localUrl = await req("/api/guide/identify-component", {
+  method: "POST",
+  body: JSON.stringify({ slot: "esp32", mode: "url", model: "local", url: "https://example.com/esp32-s3-devkit", note: "3.3V ESP32-S3" }),
+});
+assert(localUrl.status === 200 && localUrl.data.modelUsed === "local", "URL model local must stay local");
+
+const badModel = await req("/api/guide/identify-component", {
+  method: "POST",
+  body: JSON.stringify({ slot: "led", mode: "url", model: "not-a-model", url: "https://example.com/led", note: "red LED" }),
+});
+assert(badModel.status === 400, "unknown model must be rejected");
 assert(String(photoIdentify.data.message).includes("No vision API key"), "photo mode must say no vision key is set");
 assert(photoIdentify.data.specs.ledColor === "green", "photo heuristics missed green LED");
 assert(photoIdentify.data.source !== "OpenAI Vision", "zero-key photo must not be labeled OpenAI Vision");
@@ -229,5 +262,18 @@ const removedParts = await req("/api/guide/make-circuit-work", {
 });
 assert(removedParts.status === 200, "make-circuit-work failed for removed parts");
 assert(!removedParts.data.wires.some((wire) => /^(led|res)\./.test(wire.from) || /^(led|res)\./.test(wire.to)), "removed LED and resistor must not appear in fix wires");
+
+const localFix = await req("/api/guide/make-circuit-work", {
+  method: "POST",
+  body: JSON.stringify({ model: "local", components: { esp32: { name: "ESP32", userReplaced: false } } }),
+});
+assert(localFix.status === 200 && localFix.data.modelUsed === "local", "make-circuit-work model local must report modelUsed local");
+assert(localFix.data.source === "Local Circuit Guide", "make-circuit-work model local must use the local guide");
+
+const coachLocal = await req("/api/coach", {
+  method: "POST",
+  body: JSON.stringify({ sessionId, message: "What pin drives the LED?", intent: "coach", model: "local" }),
+});
+assert(coachLocal.status === 200 && coachLocal.data.modelUsed === "local", "coach model local must report modelUsed local");
 
 console.log("smoke ok", { sessionId, coach: health.data.coach, credits: topup.data.state.credits });

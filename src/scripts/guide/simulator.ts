@@ -1,4 +1,5 @@
 import { identifyComponent, makeCircuitWork } from "./api";
+import { modelFor } from "./models";
 import { evaluateCircuit } from "./circuit";
 import { LabAudio } from "./lab/audio";
 import type { Layout } from "./lab/layout";
@@ -177,6 +178,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
         <button type="button" class="guide-btn ghost" data-usb>Plug in USB</button>
         <button type="button" class="guide-btn ghost" data-live-menu>Mark AC live</button>
         <button type="button" class="guide-btn ghost" data-mute>Sound on</button>
+        <button type="button" class="guide-btn ghost" data-models>Models</button>
         <button type="button" class="guide-btn ghost" data-coach-drawer>Step / Coach</button>
         <span class="sim-pill" data-pill>Bench idle</span>
       </div>
@@ -331,6 +333,10 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     else void openFixDrawer();
   });
   removeBtn.addEventListener("click", () => setRemoveMode(Boolean(removePanel.hidden)));
+  root.querySelector("[data-models]")?.addEventListener("click", () => {
+    closeDrawers();
+    window.dispatchEvent(new Event("diystudio:toggle-models"));
+  });
   removePanel.querySelector("[data-restore-all]")?.addEventListener("click", () => restoreAll());
   fixPanel.querySelector("[data-cancel-fix]")?.addEventListener("click", () => closeFixDrawer());
   fixPanel.querySelector("[data-apply-fix]")?.addEventListener("click", () => applyFixPlan());
@@ -462,6 +468,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     if (!removePanel.hidden) setRemoveMode(false);
     if (!fixPanel.hidden) closeFixDrawer();
     coachPanel.hidden = true;
+    window.dispatchEvent(new Event("diystudio:close-models"));
   }
 
   function setWiringMode(next: boolean) {
@@ -811,7 +818,10 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
               imageHints: photoPayload?.hints,
               note: (replacePanel.querySelector("[data-replace-photo-note]") as HTMLInputElement).value,
             };
-      identified = await identifyComponent(payload);
+      identified = await identifyComponent({
+        ...payload,
+        model: modelFor(mode === "photo" ? "identifyPhoto" : "identifyUrl"),
+      });
       renderIdentifyResult(identified);
       status.textContent = String(identified.message ?? "Review the identification, then apply it.");
     } catch (error) {
@@ -948,10 +958,10 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     planBox.hidden = true;
     applyBtn.hidden = true;
     try {
-      fixPlan = await makeCircuitWork(benchPayload());
+      fixPlan = await makeCircuitWork({ ...benchPayload(), model: modelFor("makeCircuitWork") });
       const locked = new Set(Object.keys(components).filter((slot) => slotLocked(slot)));
       fixPlan.replaceComponents = fixPlan.replaceComponents.filter((item) => !locked.has(item.slot));
-      status.textContent = `${fixPlan.source}. ${fixPlan.summary}`;
+      status.textContent = `${fixPlan.source}${fixPlan.modelUsed ? ` · ${fixPlan.modelUsed}` : ""}. ${fixPlan.summary}`;
       planBox.hidden = false;
       planBox.innerHTML = `
         <p><strong>Kept as replaced:</strong> ${fixPlan.preservedSlots.join(", ") || "none"}</p>

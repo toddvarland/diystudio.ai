@@ -93,6 +93,13 @@ export async function makeCircuitWork(payload: Record<string, unknown>) {
   });
 }
 
+export async function renderWireViz(yaml: string) {
+  return request<{ ok: boolean; svg?: string; renderer: "wireviz-cli" | "client-fallback"; error?: string }>("/api/guide/wireviz", {
+    method: "POST",
+    body: JSON.stringify({ yaml }),
+  });
+}
+
 export async function identifyComponent(payload: Record<string, unknown>) {
   return request<Record<string, unknown>>("/api/guide/identify-component", {
     method: "POST",

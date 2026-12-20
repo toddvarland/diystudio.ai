@@ -1,5 +1,8 @@
 import { spawn } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 
 const port = Number(process.env.ANT_BRIDGE_PORT || 8788);
 
@@ -44,6 +47,72 @@ function statusFor(message) {
   return 502;
 }
 
+function toolPath() {
+  return ["/opt/homebrew/bin", join(homedir(), ".local/bin"), process.env.PATH || ""].filter(Boolean).join(":");
+}
+
+function runCommand(command, args, options = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, {
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, PATH: toolPath() },
+      ...options,
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    child.on("error", (error) => {
+      resolve({ code: 1, stdout, stderr: error.message, missing: error.code === "ENOENT" });
+    });
+    child.on("close", (code) => {
+      resolve({ code: code ?? 1, stdout, stderr, missing: false });
+    });
+  });
+}
+
+async function commandExists(command) {
+  const result = await runCommand(command, command === "wireviz" ? ["--help"] : ["-V"]);
+  if (result.missing) return false;
+  return result.code === 0 || !/not found|ENOENT/i.test(result.stderr);
+}
+
+async function renderWireViz(yaml) {
+  const hasWireviz = await commandExists("wireviz");
+  const hasDot = await commandExists("dot");
+  if (!hasWireviz || !hasDot) {
+    return { status: 501, body: { ok: false, error: "wireviz not installed" } };
+  }
+  const dir = await mkdtemp(join(tmpdir(), "diystudio-wireviz-"));
+  const ymlPath = join(dir, "bench.yml");
+  const svgPath = join(dir, "bench.svg");
+  try {
+    await writeFile(ymlPath, yaml, "utf8");
+    const result = await runCommand("wireviz", ["-f", "s", ymlPath], { cwd: dir });
+    if (result.missing || (/not found|ENOENT/i.test(result.stderr) && result.code !== 0)) {
+      return { status: 501, body: { ok: false, error: "wireviz not installed" } };
+    }
+    if (result.code !== 0) {
+      return { status: 502, body: { ok: false, error: (result.stderr || result.stdout || "wireviz failed").slice(0, 400) } };
+    }
+    const svg = await readFile(svgPath, "utf8");
+    if (!svg.includes("<svg")) {
+      return { status: 502, body: { ok: false, error: "wireviz did not produce SVG" } };
+    }
+    return { status: 200, body: { ok: true, svg, renderer: "wireviz-cli" } };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "wireviz failed";
+    if (/ENOENT|not found/i.test(message)) return { status: 501, body: { ok: false, error: "wireviz not installed" } };
+    return { status: 502, body: { ok: false, error: message.slice(0, 400) } };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 function runAnt(payload) {
   return new Promise((resolve) => {
     const child = spawn("ant", ["messages", "create", "--format", "json"], {
@@ -75,6 +144,18 @@ const server = createServer(async (request, response) => {
 
   if (request.method === "GET" && request.url === "/health") {
     send(200, { ok: true, mode: "ant-cli" });
+    return;
+  }
+
+  if (request.method === "POST" && request.url === "/wireviz") {
+    const payload = parseJson(await readBody(request));
+    const yaml = typeof payload?.yaml === "string" ? payload.yaml : "";
+    if (!yaml.trim()) {
+      send(400, { ok: false, error: "yaml is required" });
+      return;
+    }
+    const rendered = await renderWireViz(yaml);
+    send(rendered.status, rendered.body);
     return;
   }
 

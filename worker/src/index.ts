@@ -18,6 +18,7 @@ import { coachCost, coachMode, liveCoach, mockCoach, mockStream } from "./coach"
 import { identifyComponent } from "./identify";
 import { modelsPayload, resolveModel } from "./models";
 import { makeCircuitWork, type MakeCircuitRequest } from "./makeCircuit";
+import { renderWireViz } from "./wireviz";
 import { allGateIds, CATALOG, pathStartStep, resolveProject } from "./catalog";
 import { nextStepId, stepById } from "./project";
 import { grade } from "./quiz";
@@ -100,6 +101,13 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
       const message = error instanceof Error ? error.message : "identify failed";
       return json({ error: message }, 400);
     }
+  }
+
+  if (url.pathname === "/api/guide/wireviz" && request.method === "POST") {
+    const body = await readJson(request);
+    const yaml = typeof body.yaml === "string" ? body.yaml : "";
+    if (!yaml.trim()) return json({ error: "yaml is required" }, 400);
+    return json(await renderWireViz(env, yaml));
   }
 
   if (url.pathname === "/api/guide/make-circuit-work" && request.method === "POST") {

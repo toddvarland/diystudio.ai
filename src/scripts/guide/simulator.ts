@@ -1,4 +1,5 @@
-import { identifyComponent, makeCircuitWork } from "./api";
+import { identifyComponent, makeCircuitWork, renderWireViz } from "./api";
+import { generateWireVizYaml, renderWireVizFallbackSvg, type WireVizBench } from "./wireviz";
 import { modelFor } from "./models";
 import { evaluateCircuit, isAutoDirectionRs485 } from "./circuit";
 import { LabAudio } from "./lab/audio";
@@ -153,6 +154,9 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   let helpers: HelperPart[] = [];
   let removed: string[] = [];
   let fixPlan: Awaited<ReturnType<typeof makeCircuitWork>> | null = null;
+  let lastSafetyNotes: string[] = [];
+  let wirevizYaml = "";
+  let wirevizSvg = "";
   let photoPayload: { dataUrl: string; filename: string; hints: Record<string, number> } | null = null;
   let photoLoadPromise: Promise<void> | null = null;
   let selectedPhotoFile: File | null = null;
@@ -171,6 +175,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
         <button type="button" class="guide-btn" data-replace>Replace Component</button>
         <button type="button" class="guide-btn" data-remove>Remove Component</button>
         <button type="button" class="guide-btn" data-fix>Make Circuit Work</button>
+        <button type="button" class="guide-btn" data-wireviz>Create WireViz</button>
         <button type="button" class="guide-btn" data-dual-board>Dual Board</button>
         <button type="button" class="guide-btn sim-clear" data-reset>Clear Wires</button>
         <button type="button" class="guide-btn ghost" data-preset="lab">Full Lab</button>
@@ -249,6 +254,22 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
           <button type="button" class="guide-btn ghost" data-clear-helpers>Clear Added Parts</button>
         </div>
       </div>
+      <div class="sim-fix sim-wireviz" data-wireviz-panel hidden>
+        <p data-wireviz-status>Generate a WireViz diagram from the current bench.</p>
+        <p class="sim-wireviz-badge" data-wireviz-badge hidden></p>
+        <div class="sim-wireviz-svg" data-wireviz-svg hidden></div>
+        <div class="sim-replace-tabs">
+          <button type="button" class="guide-btn ghost" data-wireviz-tab="diagram">Diagram</button>
+          <button type="button" class="guide-btn ghost" data-wireviz-tab="yaml">WireViz YAML</button>
+        </div>
+        <pre class="sim-wireviz-yaml" data-wireviz-yaml hidden></pre>
+        <div class="sim-replace-tabs">
+          <button type="button" class="guide-btn ghost" data-wireviz-copy>Copy YAML</button>
+          <button type="button" class="guide-btn ghost" data-wireviz-yml>Download .yml</button>
+          <button type="button" class="guide-btn ghost" data-wireviz-svg-dl>Download .svg</button>
+          <button type="button" class="guide-btn" data-wireviz-regen>Regenerate</button>
+        </div>
+      </div>
         <div class="sim-tooltip" data-tooltip hidden></div>
         <p class="sim-fallback" data-fallback hidden>This browser has no WebGL, so the 3D lab cannot start. Use the HUD pin buttons below to keep wiring.</p>
         <div class="sim-fallback-pins" data-fallback-pins hidden></div>
@@ -272,6 +293,8 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   const replacePanel = root.querySelector("[data-replace-panel]") as HTMLElement;
   const fixBtn = root.querySelector("[data-fix]") as HTMLButtonElement;
   const fixPanel = root.querySelector("[data-fix-panel]") as HTMLElement;
+  const wirevizBtn = root.querySelector("[data-wireviz]") as HTMLButtonElement;
+  const wirevizPanel = root.querySelector("[data-wireviz-panel]") as HTMLElement;
   const removeBtn = root.querySelector("[data-remove]") as HTMLButtonElement;
   const removePanel = root.querySelector("[data-remove-panel]") as HTMLElement;
   const repositionPalette = root.querySelector("[data-reposition-palette]") as HTMLElement;
@@ -334,6 +357,22 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   fixBtn.addEventListener("click", () => {
     if (!fixPanel.hidden) closeFixDrawer();
     else void openFixDrawer();
+  });
+  wirevizBtn.addEventListener("click", () => {
+    if (!wirevizPanel.hidden) closeWireVizDrawer();
+    else void openWireVizDrawer();
+  });
+  wirevizPanel.querySelectorAll("[data-wireviz-tab]").forEach((button) => {
+    button.addEventListener("click", () => setWireVizTab((button as HTMLElement).dataset.wirevizTab || "diagram"));
+  });
+  wirevizPanel.querySelector("[data-wireviz-copy]")?.addEventListener("click", () => {
+    void navigator.clipboard.writeText(wirevizYaml);
+    (wirevizPanel.querySelector("[data-wireviz-status]") as HTMLElement).textContent = "Copied WireViz YAML.";
+  });
+  wirevizPanel.querySelector("[data-wireviz-yml]")?.addEventListener("click", () => downloadText("bench-wireviz.yml", wirevizYaml, "text/yaml"));
+  wirevizPanel.querySelector("[data-wireviz-svg-dl]")?.addEventListener("click", () => downloadText("bench-wireviz.svg", wirevizSvg, "image/svg+xml"));
+  wirevizPanel.querySelector("[data-wireviz-regen]")?.addEventListener("click", () => {
+    void openWireVizDrawer();
   });
   removeBtn.addEventListener("click", () => setRemoveMode(Boolean(removePanel.hidden)));
   root.querySelector("[data-models]")?.addEventListener("click", () => {
@@ -458,7 +497,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   }
 
   function openDrawers(): HTMLElement[] {
-    return [palette, repositionPalette, replacePanel, removePanel, fixPanel, coachPanel].filter((drawer) => !drawer.hidden);
+    return [palette, repositionPalette, replacePanel, removePanel, fixPanel, wirevizPanel, coachPanel].filter((drawer) => !drawer.hidden);
   }
 
   function anyDrawerOpen(): boolean {
@@ -471,6 +510,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     if (replaceMode) setReplaceMode(false);
     if (!removePanel.hidden) setRemoveMode(false);
     if (!fixPanel.hidden) closeFixDrawer();
+    if (!wirevizPanel.hidden) closeWireVizDrawer();
     coachPanel.hidden = true;
     window.dispatchEvent(new Event("diystudio:close-models"));
   }
@@ -482,6 +522,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       setReplaceMode(false);
       if (!removePanel.hidden) setRemoveMode(false);
       if (!fixPanel.hidden) closeFixDrawer();
+      if (!wirevizPanel.hidden) closeWireVizDrawer();
       coachPanel.hidden = true;
     }
     selectedPin = null;
@@ -503,6 +544,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       setReplaceMode(false);
       if (!removePanel.hidden) setRemoveMode(false);
       if (!fixPanel.hidden) closeFixDrawer();
+      if (!wirevizPanel.hidden) closeWireVizDrawer();
       coachPanel.hidden = true;
     }
     repositionPalette.hidden = !repositionMode;
@@ -682,6 +724,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       }
       if (!removePanel.hidden) setRemoveMode(false);
       if (!fixPanel.hidden) closeFixDrawer();
+      if (!wirevizPanel.hidden) closeWireVizDrawer();
       coachPanel.hidden = true;
     }
     replacePanel.hidden = !replaceMode;
@@ -968,6 +1011,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     applyBtn.hidden = true;
     try {
       fixPlan = await makeCircuitWork({ ...benchPayload(), model: modelFor("makeCircuitWork") });
+      lastSafetyNotes = fixPlan.safetyNotes ?? [];
       const locked = new Set(Object.keys(components).filter((slot) => slotLocked(slot)));
       fixPlan.replaceComponents = fixPlan.replaceComponents.filter((item) => !locked.has(item.slot));
       status.textContent = `${fixPlan.source}${fixPlan.modelUsed ? ` · ${fixPlan.modelUsed}` : ""}. ${fixPlan.summary}`;
@@ -982,6 +1026,70 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   function closeFixDrawer() {
     fixPanel.hidden = true;
     fixPlan = null;
+  }
+
+  function wirevizBench(): WireVizBench {
+    return {
+      components,
+      helpers,
+      placed: circuit.placed,
+      removed,
+      wires: circuit.wires.map((wire) => ({ from: wire.from, to: wire.to })),
+      safetyNotes: lastSafetyNotes,
+      projectGoal: new URLSearchParams(location.search).get("project") || "esphome-midea-xye",
+    };
+  }
+
+  function closeWireVizDrawer() {
+    wirevizPanel.hidden = true;
+  }
+
+  function setWireVizTab(tab: string) {
+    const svgBox = wirevizPanel.querySelector("[data-wireviz-svg]") as HTMLElement;
+    const yamlBox = wirevizPanel.querySelector("[data-wireviz-yaml]") as HTMLElement;
+    svgBox.hidden = tab !== "diagram";
+    yamlBox.hidden = tab !== "yaml";
+  }
+
+  async function openWireVizDrawer() {
+    closeDrawers();
+    wirevizPanel.hidden = false;
+    const status = wirevizPanel.querySelector("[data-wireviz-status]") as HTMLElement;
+    const badge = wirevizPanel.querySelector("[data-wireviz-badge]") as HTMLElement;
+    const svgBox = wirevizPanel.querySelector("[data-wireviz-svg]") as HTMLElement;
+    const yamlBox = wirevizPanel.querySelector("[data-wireviz-yaml]") as HTMLElement;
+    status.textContent = "Generating WireViz from this bench…";
+    badge.hidden = true;
+    const bench = wirevizBench();
+    wirevizYaml = generateWireVizYaml(bench);
+    yamlBox.textContent = wirevizYaml;
+    try {
+      const rendered = await renderWireViz(wirevizYaml);
+      if (rendered.ok && rendered.svg) {
+        wirevizSvg = rendered.svg;
+        badge.textContent = "Rendered by WireViz CLI";
+      } else {
+        wirevizSvg = renderWireVizFallbackSvg(bench);
+        badge.textContent = "Local SVG Preview";
+      }
+    } catch {
+      wirevizSvg = renderWireVizFallbackSvg(bench);
+      badge.textContent = "Local SVG Preview";
+    }
+    svgBox.innerHTML = wirevizSvg;
+    badge.hidden = false;
+    setWireVizTab("diagram");
+    status.textContent = "WireViz diagram ready. Regenerate after wiring or Make Circuit Work.";
+  }
+
+  function downloadText(filename: string, text: string, type: string) {
+    const blob = new Blob([text], { type });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
   }
 
   function applyFixPlan() {

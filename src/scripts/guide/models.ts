@@ -13,6 +13,7 @@ export interface ModelCatalog {
   defaultModel: string;
   openaiConnected: boolean;
   anthropicConnected: boolean;
+  anthropicMode?: "api-key" | "ant-cli" | "none";
   provider: string;
   models: Array<{ id: string; label: string; provider: "openai" | "anthropic" | "local" }>;
   defaults: ModelConfig;

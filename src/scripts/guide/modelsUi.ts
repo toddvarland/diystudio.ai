@@ -37,7 +37,12 @@ export function mountModelsUi(root: HTMLElement) {
       `<optgroup label="${label}">${models.filter((model) => (model.provider ?? (model.id === "local" ? "local" : model.id.startsWith("claude-") ? "anthropic" : "openai")) === provider).map(option).join("")}</optgroup>`;
     const options = `${group("openai", "OpenAI")}${group("anthropic", "Anthropic (Claude)")}${group("local", "Offline")}`;
     const openai = catalog?.openaiConnected ? "Connected" : "Not set (add OPENAI_API_KEY to worker/.dev.vars)";
-    const anthropic = catalog?.anthropicConnected ? "Connected" : "Not set (add ANTHROPIC_API_KEY to worker/.dev.vars)";
+    const anthropic =
+      catalog?.anthropicMode === "ant-cli"
+        ? "Connected (ant CLI)"
+        : catalog?.anthropicConnected
+          ? "Connected"
+          : "Not set (add ANTHROPIC_API_KEY or ANTHROPIC_BRIDGE_URL to worker/.dev.vars)";
     const status = `OpenAI: ${openai} · Anthropic: ${anthropic}. Keys stay on the local Worker and are never shown here.`;
     panel.innerHTML = `
       <p data-models-status>${status} Provider: ${catalog?.provider ?? "local"}. Worker default: ${catalog?.defaultModel ?? "gpt-4o-mini"}.</p>

@@ -1,4 +1,4 @@
-import { anthropicText, extractJsonObject, resolveModel } from "./models.ts";
+import { anthropicEndpoint, anthropicErrorNote, anthropicText, extractJsonObject, resolveModel } from "./models.ts";
 import type { Env } from "./types";
 
 export type BenchSlot = "esp32" | "max485" | "resistor" | "led";
@@ -288,15 +288,17 @@ export async function makeCircuitWork(env: Env, body: MakeCircuitRequest): Promi
       },
       body.components,
     );
-  } catch {
-    return local;
+  } catch (error) {
+    const note = error instanceof Error ? error.message : "Anthropic request failed";
+    return { ...local, summary: `${local.summary} ${note}` };
   }
 }
 
 async function anthropicFixPlan(env: Env, body: MakeCircuitRequest, local: FixPlan, model: string): Promise<FixPlan> {
-  const response = await fetch("https://api.anthropic.com/v1/messages", {
+  const endpoint = anthropicEndpoint(env);
+  const response = await fetch(endpoint.url, {
     method: "POST",
-    headers: { "x-api-key": env.ANTHROPIC_API_KEY ?? "", "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
+    headers: endpoint.headers,
     body: JSON.stringify({
       model,
       max_tokens: 1200,
@@ -320,7 +322,7 @@ async function anthropicFixPlan(env: Env, body: MakeCircuitRequest, local: FixPl
       ],
     }),
   });
-  if (!response.ok) throw new Error(`Anthropic ${response.status}`);
+  if (!response.ok) throw new Error(anthropicErrorNote(response.status, await response.text()));
   const data = (await response.json()) as { content?: Array<{ type?: string; text?: string }> };
   const jsonText = extractJsonObject(anthropicText(data));
   const parsed = JSON.parse(jsonText || "{}") as Partial<FixPlan>;

@@ -3,6 +3,7 @@
 
 # OPENAI_API_KEY=
 # ANTHROPIC_API_KEY=
+# ANTHROPIC_BRIDGE_URL=http://127.0.0.1:8788
 # OLLAMA_BASE_URL=http://127.0.0.1:11434
 
 # Optional model override. Defaults:

@@ -341,7 +341,11 @@ async function coachTurn(request: Request, env: Env): Promise<Response> {
     state.credits = refundBalance;
     await saveState(env.DB, state);
     const message = error instanceof Error ? error.message : "live coach failed";
-    return json({ error: message, state }, 502);
+    const text = `${mockCoach(state, userText, intent)} ${message}`;
+    if (!wantsSse) return json({ text, state, mode: "mock", cost: 0, modelUsed: "local", note: message });
+    return new Response(mockStream(text, "local"), {
+      headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache" },
+    });
   }
 }
 

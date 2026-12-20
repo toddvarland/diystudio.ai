@@ -18,6 +18,10 @@ assert(resolveModel(claudeOnly, "makeCircuitWork", "claude-opus-5-5").provider =
 assert(!resolveModel(claudeOnly, "makeCircuitWork", "claude-opus-5-5").local, "claude model with a key must not stay local");
 assert(resolveModel(offline, "guide", "claude-sonnet-5-5").local, "claude model without ANTHROPIC_API_KEY must fall back locally");
 assert(resolveModel(offline, "guide", "claude-sonnet-5-5").note.includes("ANTHROPIC_API_KEY"), "missing Anthropic key must be named in the fallback note");
+const bridged = { ANTHROPIC_BRIDGE_URL: "http://127.0.0.1:8788" } as Env;
+assert(!resolveModel(bridged, "guide", "claude-opus-5-5").local, "ant CLI bridge must count as an Anthropic connection");
+assert(modelsPayload(bridged).anthropicConnected === true, "bridge URL must set anthropicConnected");
+assert(modelsPayload(bridged).anthropicMode === "ant-cli", "bridge URL must report anthropicMode ant-cli");
 assert(modelsPayload(offline).anthropicConnected === false && modelsPayload(offline).openaiConnected === false, "models payload must report both providers");
 assert(modelsPayload(claudeOnly).anthropicConnected === true, "Anthropic connection must be reported without the key");
 assert(!JSON.stringify(modelsPayload(claudeOnly)).includes("anthropic-key"), "models payload must not include the Anthropic key");

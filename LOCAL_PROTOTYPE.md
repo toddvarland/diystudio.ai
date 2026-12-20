@@ -61,6 +61,8 @@ OPENAI_API_KEY=sk-...
 ANTHROPIC_API_KEY=...
 # Claude models such as claude-opus-5-5 use ANTHROPIC_API_KEY.
 # If that key is missing, a Claude choice falls back to the local guide.
+# Or, with the ant CLI already signed in (`ant auth login`) and no API key:
+# ANTHROPIC_BRIDGE_URL=http://127.0.0.1:8788
 # or
 OLLAMA_BASE_URL=http://127.0.0.1:11434
 # optional
@@ -68,6 +70,14 @@ LLM_MODEL=gpt-6.1-terra
 ```
 
 Restart `wrangler dev` after changing `.dev.vars`. Safety gates stay in Worker code. The model cannot mark a gate complete.
+
+For Claude through the local `ant` CLI, start the bridge in a third terminal before using a Claude model:
+
+```bash
+npm --prefix worker run ant-bridge
+```
+
+The bridge listens on `http://127.0.0.1:8788` and forwards Messages API requests to `ant messages create --format json`.
 
 ## How the prototype maps to the later stack
 

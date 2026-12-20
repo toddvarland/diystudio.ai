@@ -1,5 +1,5 @@
 import { coachMode } from "./coach.ts";
-import { anthropicText, extractJsonObject, resolveModel } from "./models.ts";
+import { anthropicEndpoint, anthropicErrorNote, anthropicText, extractJsonObject, resolveModel } from "./models.ts";
 import type { Env } from "./types.ts";
 
 export type BenchSlot = "esp32" | "max485" | "resistor" | "led";
@@ -88,7 +88,7 @@ export async function identifyComponent(env: Env, body: Record<string, unknown>)
   if (!mode) throw new Error("mode must be url or photo");
   const note = typeof body.note === "string" ? body.note.slice(0, 400) : "";
   const chosen = resolveModel(env, mode === "photo" ? "identifyPhoto" : "identifyUrl", body.model);
-  const visionAvailable = !chosen.local && Boolean(env.OPENAI_API_KEY || env.ANTHROPIC_API_KEY);
+  const visionAvailable = !chosen.local && Boolean(env.OPENAI_API_KEY || env.ANTHROPIC_API_KEY || env.ANTHROPIC_BRIDGE_URL);
   const modelUsed = chosen.local ? "local" : chosen.model;
 
   if (mode === "url") {
@@ -100,7 +100,7 @@ export async function identifyComponent(env: Env, body: Record<string, unknown>)
       const lookedUp = await webLookup(env, rawUrl, note, chosen.model);
       if (lookedUp) return withModel(finish(slot, lookedUp.slot, lookedUp, `OpenAI Web Lookup · ${chosen.model}`, true, "Identified by looking up the product URL after the retailer blocked a direct page read."), modelUsed);
     }
-    if (!usable && !chosen.local && chosen.provider === "anthropic" && env.ANTHROPIC_API_KEY) {
+    if (!usable && !chosen.local && chosen.provider === "anthropic") {
       const lookedUp = await anthropicWebLookup(env, rawUrl, note, chosen.model);
       if (lookedUp) return withModel(finish(slot, lookedUp.slot, lookedUp, `Anthropic Web Lookup · ${chosen.model}`, true, "Identified by looking up the product URL after the retailer blocked a direct page read."), modelUsed);
     }
@@ -108,9 +108,18 @@ export async function identifyComponent(env: Env, body: Record<string, unknown>)
       return withModel(unidentified(slot, page.note || "The retailer blocked automated lookup, or the page had no product details. Paste the product title in the Note field, or attach a photo or screenshot."), modelUsed);
     }
     if (visionAvailable && usable) {
-      const modeled = await askModel(env, evidence, null, chosen.model);
-      const source = chosen.provider === "anthropic" ? `Anthropic URL Analysis · ${chosen.model}` : `${urlSource(env)} · ${chosen.model}`;
-      if (modeled) return withModel(finish(slot, modeled.slot, modeled, source, true, "Identified from the product page text."), modelUsed);
+      try {
+        const modeled = await askModel(env, evidence, null, chosen.model);
+        const source = chosen.provider === "anthropic" ? `Anthropic URL Analysis · ${chosen.model}` : `${urlSource(env)} · ${chosen.model}`;
+        if (modeled) return withModel(finish(slot, modeled.slot, modeled, source, true, "Identified from the product page text."), modelUsed);
+      } catch (error) {
+        const note = error instanceof Error ? error.message : "Anthropic request failed";
+        const parsed = classifyProduct(evidence);
+        if (parsed) {
+          return withModel(finish(slot, parsed.slot, parsed, "Local Heuristics", false, note), "local");
+        }
+        return withModel(unidentified(slot, note), "local");
+      }
     }
     const parsed = classifyProduct(evidence);
     if (!parsed) {
@@ -136,9 +145,20 @@ export async function identifyComponent(env: Env, body: Record<string, unknown>)
   const hints = body.imageHints && typeof body.imageHints === "object" ? (body.imageHints as Record<string, unknown>) : {};
 
   if (visionAvailable) {
-    const modeled = await askModel(env, `${filename}\n${note}`, imageDataUrl, chosen.model);
-    const source = chosen.provider === "anthropic" ? `Anthropic Vision · ${chosen.model}` : `${photoSource(env)} · ${chosen.model}`;
-    if (modeled) return withModel(finish(slot, modeled.slot, modeled, source, true, "Identified from the attached photo."), modelUsed);
+    try {
+      const modeled = await askModel(env, `${filename}\n${note}`, imageDataUrl, chosen.model);
+      const source = chosen.provider === "anthropic" ? `Anthropic Vision · ${chosen.model}` : `${photoSource(env)} · ${chosen.model}`;
+      if (modeled) return withModel(finish(slot, modeled.slot, modeled, source, true, "Identified from the attached photo."), modelUsed);
+    } catch (error) {
+      const note = error instanceof Error ? error.message : "Anthropic request failed";
+      const parsed = classifyProduct(`${filename} ${note} ${hintText(hints)}`) ?? {
+        slot,
+        ...parseElectronics(slot, `${filename} ${note} ${hintText(hints)}`),
+      };
+      const result = finish(slot, parsed.slot, parsed, "Local Heuristics", false, note);
+      result.presets = presetsFor(slot);
+      return withModel(result, "local");
+    }
   }
 
   const parsed = classifyProduct(`${filename} ${note} ${hintText(hints)}`) ?? {
@@ -467,8 +487,8 @@ async function askModel(env: Env, text: string, imageDataUrl: string | null, mod
   try {
     const raw = await complete(env, prompt, imageDataUrl, model);
     return parseModelJson(raw);
-  } catch {
-    return null;
+  } catch (error) {
+    throw error instanceof Error ? error : new Error("Anthropic request failed");
   }
 }
 
@@ -522,9 +542,10 @@ async function webLookup(env: Env, url: string, note: string, model: string): Pr
 async function anthropicWebLookup(env: Env, url: string, note: string, model: string): Promise<{ slot: BenchSlot; name: string; confidence: "high" | "medium" | "low"; specs: ComponentSpecs } | null> {
   const prompt = `Look up this exact product URL and identify the electronics part. Do not guess from a bench slot. Return only JSON with keys slot (esp32|max485|resistor|led), name, confidence, logicVoltage, pinCount, rowSpan, resistanceOhms, ledColor, pcbColor. URL: ${url}\nNote: ${note}`;
   try {
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
+    const endpoint = anthropicEndpoint(env);
+    const response = await fetch(endpoint.url, {
       method: "POST",
-      headers: { "x-api-key": env.ANTHROPIC_API_KEY ?? "", "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
+      headers: endpoint.headers,
       body: JSON.stringify({
         model,
         max_tokens: 700,
@@ -547,12 +568,13 @@ async function complete(env: Env, prompt: string, imageDataUrl: string | null, m
       const match = imageDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
       if (match) content.unshift({ type: "image", source: { type: "base64", media_type: match[1], data: match[2] } });
     }
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
+    const endpoint = anthropicEndpoint(env);
+    const response = await fetch(endpoint.url, {
       method: "POST",
-      headers: { "x-api-key": env.ANTHROPIC_API_KEY ?? "", "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
+      headers: endpoint.headers,
       body: JSON.stringify({ model, max_tokens: 500, messages: [{ role: "user", content }] }),
     });
-    if (!response.ok) throw new Error(`Anthropic ${response.status}`);
+    if (!response.ok) throw new Error(anthropicErrorNote(response.status, await response.text()));
     const data = (await response.json()) as { content?: Array<{ type?: string; text?: string }> };
     return anthropicText(data);
   }
@@ -575,12 +597,13 @@ async function complete(env: Env, prompt: string, imageDataUrl: string | null, m
       const match = imageDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
       if (match) content.unshift({ type: "image", source: { type: "base64", media_type: match[1], data: match[2] } });
     }
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
+    const endpoint = anthropicEndpoint(env);
+    const response = await fetch(endpoint.url, {
       method: "POST",
-      headers: { "x-api-key": env.ANTHROPIC_API_KEY ?? "", "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-      body: JSON.stringify({ model: env.LLM_MODEL || "claude-sonnet-4-5", max_tokens: 400, messages: [{ role: "user", content }] }),
+      headers: endpoint.headers,
+      body: JSON.stringify({ model: env.LLM_MODEL || "claude-sonnet-5-5", max_tokens: 400, messages: [{ role: "user", content }] }),
     });
-    if (!response.ok) throw new Error(`Anthropic ${response.status}`);
+    if (!response.ok) throw new Error(anthropicErrorNote(response.status, await response.text()));
     const data = (await response.json()) as { content?: Array<{ text?: string }> };
     return data.content?.map((item) => item.text ?? "").join("\n") ?? "";
   }

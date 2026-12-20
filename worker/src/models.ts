@@ -46,12 +46,12 @@ export function resolveModel(
   }
   const provider = providerFor(model);
   if (provider === "local") return { model: "local", local: true, provider, note: "" };
-  if (provider === "anthropic" && !env.ANTHROPIC_API_KEY) {
+  if (provider === "anthropic" && !env.ANTHROPIC_API_KEY && !env.ANTHROPIC_BRIDGE_URL) {
     return {
       model,
       local: true,
       provider,
-      note: "ANTHROPIC_API_KEY is not configured yet, so this request stayed on the local guide.",
+      note: "ANTHROPIC_API_KEY is not configured and ANTHROPIC_BRIDGE_URL is not set, so this request stayed on the local guide.",
     };
   }
   if (provider === "openai" && !env.OPENAI_API_KEY) {
@@ -69,8 +69,9 @@ export function modelsPayload(env: Env) {
   return {
     defaultModel: env.LLM_MODEL || "gpt-4o-mini",
     openaiConnected: Boolean(env.OPENAI_API_KEY),
-    anthropicConnected: Boolean(env.ANTHROPIC_API_KEY),
-    provider: env.OPENAI_API_KEY ? "openai" : env.ANTHROPIC_API_KEY ? "anthropic" : "local",
+    anthropicConnected: Boolean(env.ANTHROPIC_API_KEY || env.ANTHROPIC_BRIDGE_URL),
+    anthropicMode: env.ANTHROPIC_API_KEY ? "api-key" : env.ANTHROPIC_BRIDGE_URL ? "ant-cli" : "none",
+    provider: env.OPENAI_API_KEY ? "openai" : env.ANTHROPIC_API_KEY || env.ANTHROPIC_BRIDGE_URL ? "anthropic" : "local",
     models: CURATED_MODELS,
     defaults: {
       guide: defaultModel(env, "guide"),
@@ -84,6 +85,33 @@ export function modelsPayload(env: Env) {
 export function extractJsonObject(raw: string): string | null {
   const unfenced = raw.replace(/```(?:json)?/gi, "").replace(/```/g, "");
   return unfenced.match(/\{[\s\S]*\}/)?.[0] ?? null;
+}
+
+export function anthropicEndpoint(env: Env): { url: string; headers: Record<string, string> } {
+  if (env.ANTHROPIC_API_KEY) {
+    return {
+      url: "https://api.anthropic.com/v1/messages",
+      headers: {
+        "x-api-key": env.ANTHROPIC_API_KEY,
+        "anthropic-version": "2023-06-01",
+        "Content-Type": "application/json",
+      },
+    };
+  }
+  const base = (env.ANTHROPIC_BRIDGE_URL || "").replace(/\/$/, "");
+  return { url: `${base}/v1/messages`, headers: { "Content-Type": "application/json" } };
+}
+
+export function anthropicErrorNote(status: number, body: string): string {
+  let message = body.trim();
+  try {
+    const parsed = JSON.parse(body) as { error?: { message?: string } | string; message?: string };
+    message = typeof parsed.error === "string" ? parsed.error : parsed.error?.message || parsed.message || message;
+  } catch {
+    // Keep the raw body when Anthropic did not return JSON.
+  }
+  const short = message.replace(/\s+/g, " ").slice(0, 180) || `Anthropic request failed (${status})`;
+  return `Anthropic request failed: ${short}`;
 }
 
 export function anthropicText(data: { content?: Array<{ type?: string; text?: string }> }): string {

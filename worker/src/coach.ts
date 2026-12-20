@@ -1,12 +1,13 @@
 import { resolveProject } from "./catalog.ts";
 import { stepById } from "./project.ts";
+import { anthropicEndpoint, anthropicErrorNote, anthropicText } from "./models.ts";
 import type { Depth, Env, GameState } from "./types.ts";
 
 export type CoachMode = "mock" | "openai" | "anthropic" | "ollama";
 
 export function coachMode(env: Env): CoachMode {
   if (env.OPENAI_API_KEY) return "openai";
-  if (env.ANTHROPIC_API_KEY) return "anthropic";
+  if (env.ANTHROPIC_API_KEY || env.ANTHROPIC_BRIDGE_URL) return "anthropic";
   if (env.OLLAMA_BASE_URL) return "ollama";
   return "mock";
 }
@@ -219,25 +220,27 @@ async function streamOpenAI(env: Env, prefix: string, user: string, requested?: 
 
 async function streamAnthropic(env: Env, prefix: string, user: string, requested?: string): Promise<ReadableStream<Uint8Array>> {
   const model = requested || env.LLM_MODEL || "claude-sonnet-5-5";
-  const response = await fetch("https://api.anthropic.com/v1/messages", {
+  const endpoint = anthropicEndpoint(env);
+  const stream = Boolean(env.ANTHROPIC_API_KEY);
+  const response = await fetch(endpoint.url, {
     method: "POST",
-    headers: {
-      "x-api-key": env.ANTHROPIC_API_KEY ?? "",
-      "anthropic-version": "2023-06-01",
-      "Content-Type": "application/json",
-    },
+    headers: endpoint.headers,
     body: JSON.stringify({
       model,
       max_tokens: 500,
-      stream: true,
+      stream,
       system: [{ type: "text", text: prefix, cache_control: { type: "ephemeral" } }],
       messages: [{ role: "user", content: user }],
     }),
   });
-  if (!response.ok || !response.body) {
-    throw new Error(`Anthropic error ${response.status}`);
+  if (!response.ok || (stream && !response.body)) {
+    throw new Error(anthropicErrorNote(response.status, await response.text()));
   }
-  return sseFromAnthropic(response.body);
+  if (!stream) {
+    const data = (await response.json()) as { content?: Array<{ type?: string; text?: string }> };
+    return mockStream(anthropicText(data), model);
+  }
+  return sseFromAnthropic(response.body!);
 }
 
 async function streamOllama(env: Env, prefix: string, user: string): Promise<ReadableStream<Uint8Array>> {

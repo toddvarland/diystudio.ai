@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "wrangler dev --ip 127.0.0.1 --port 8787",
     "check": "tsc --noEmit",
-    "smoke": "node ./scripts/smoke.mjs"
+    "smoke": "node ./scripts/smoke.mjs",
+    "ant-bridge": "node ./scripts/ant-bridge.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261217.1",

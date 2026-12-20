@@ -55,6 +55,7 @@ export interface Env {
   DB: D1Database;
   OPENAI_API_KEY?: string;
   ANTHROPIC_API_KEY?: string;
+  ANTHROPIC_BRIDGE_URL?: string;
   OLLAMA_BASE_URL?: string;
   LLM_MODEL?: string;
 }

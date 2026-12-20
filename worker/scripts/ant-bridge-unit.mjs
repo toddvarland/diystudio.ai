@@ -39,5 +39,19 @@ if (wireviz.status === 501) {
   assert(wireviz.status === 200 && wirevizBody.ok === true && String(wirevizBody.svg).includes("<svg"), "wireviz CLI must return SVG");
 }
 
+const spice = await fetch(`http://127.0.0.1:${port}/spice`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    netlist: "V1 v5_rail 0 5\nV2 v3v3 0 3.3\nV3 uart_rx 0 3.3\n.tran 100u 1m\n.print tran v(v5_rail) v(v3v3) v(uart_rx)\n.end\n",
+  }),
+});
+const spiceBody = await spice.json();
+if (spice.status === 501) {
+  assert(spiceBody.ok === false && spiceBody.error === "ngspice not installed", "missing ngspice must return 501");
+} else {
+  assert(spice.status === 200 && spiceBody.ok === true && Array.isArray(spiceBody.points) && spiceBody.points.length > 0, "ngspice must return transient points");
+}
+
 child.kill();
 console.log("ant bridge unit ok");

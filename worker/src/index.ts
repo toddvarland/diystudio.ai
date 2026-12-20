@@ -19,6 +19,7 @@ import { identifyComponent } from "./identify";
 import { modelsPayload, resolveModel } from "./models";
 import { makeCircuitWork, type MakeCircuitRequest } from "./makeCircuit";
 import { renderWireViz } from "./wireviz";
+import { simulateSpice } from "./spice";
 import { allGateIds, CATALOG, pathStartStep, resolveProject } from "./catalog";
 import { nextStepId, stepById } from "./project";
 import { grade } from "./quiz";
@@ -101,6 +102,13 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
       const message = error instanceof Error ? error.message : "identify failed";
       return json({ error: message }, 400);
     }
+  }
+
+  if (url.pathname === "/api/guide/spice" && request.method === "POST") {
+    const body = await readJson(request);
+    const netlist = typeof body.netlist === "string" ? body.netlist : "";
+    if (!netlist.trim()) return json({ error: "netlist is required" }, 400);
+    return json(await simulateSpice(env, netlist));
   }
 
   if (url.pathname === "/api/guide/wireviz" && request.method === "POST") {

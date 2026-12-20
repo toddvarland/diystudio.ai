@@ -48,7 +48,7 @@ function statusFor(message) {
 }
 
 function toolPath() {
-  return ["/opt/homebrew/bin", join(homedir(), ".local/bin"), process.env.PATH || ""].filter(Boolean).join(":");
+  return ["/opt/homebrew/bin", "/usr/local/bin", join(homedir(), ".local/bin"), process.env.PATH || ""].filter(Boolean).join(":");
 }
 
 function runCommand(command, args, options = {}) {
@@ -76,9 +76,45 @@ function runCommand(command, args, options = {}) {
 }
 
 async function commandExists(command) {
-  const result = await runCommand(command, command === "wireviz" ? ["--help"] : ["-V"]);
+  const result = await runCommand(command, command === "wireviz" || command === "ngspice" ? ["--help"] : ["-V"]);
   if (result.missing) return false;
   return result.code === 0 || !/not found|ENOENT/i.test(result.stderr);
+}
+
+function parseSpicePoints(log) {
+  const points = [];
+  for (const line of log.split(/\r?\n/)) {
+    const cols = line.trim().split(/\s+/);
+    if (cols.length < 5) continue;
+    const values = cols.slice(0, 5).map(Number);
+    if (values.some((value) => !Number.isFinite(value))) continue;
+    points.push({ time: values[1], v5: values[2], v3v3: values[3], uartRx: values[4] });
+  }
+  return points;
+}
+
+async function runSpice(netlist) {
+  const hasNgspice = await commandExists("ngspice");
+  if (!hasNgspice) return { status: 501, body: { ok: false, error: "ngspice not installed" } };
+  const dir = await mkdtemp(join(tmpdir(), "diystudio-spice-"));
+  const cirPath = join(dir, "bench.cir");
+  try {
+    await writeFile(cirPath, netlist, "utf8");
+    const result = await runCommand("ngspice", ["-b", cirPath], { cwd: dir });
+    if (result.missing) return { status: 501, body: { ok: false, error: "ngspice not installed" } };
+    const rawLog = `${result.stdout}\n${result.stderr}`.trim();
+    const points = parseSpicePoints(rawLog);
+    if (result.code !== 0 || points.length === 0) {
+      return { status: 502, body: { ok: false, error: (rawLog || "ngspice failed").slice(0, 400) } };
+    }
+    return { status: 200, body: { ok: true, simulator: "ngspice", points, rawLog: rawLog.slice(0, 4000) } };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "ngspice failed";
+    if (/ENOENT|not found/i.test(message)) return { status: 501, body: { ok: false, error: "ngspice not installed" } };
+    return { status: 502, body: { ok: false, error: message.slice(0, 400) } };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 async function renderWireViz(yaml) {
@@ -144,6 +180,18 @@ const server = createServer(async (request, response) => {
 
   if (request.method === "GET" && request.url === "/health") {
     send(200, { ok: true, mode: "ant-cli" });
+    return;
+  }
+
+  if (request.method === "POST" && request.url === "/spice") {
+    const payload = parseJson(await readBody(request));
+    const netlist = typeof payload?.netlist === "string" ? payload.netlist : "";
+    if (!netlist.trim()) {
+      send(400, { ok: false, error: "netlist is required" });
+      return;
+    }
+    const simulated = await runSpice(netlist);
+    send(simulated.status, simulated.body);
     return;
   }
 

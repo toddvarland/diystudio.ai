@@ -1,6 +1,15 @@
-import { identifyComponent, makeCircuitWork, renderWireViz } from "./api";
+import { identifyComponent, makeCircuitWork, renderWireViz, simulateSpice } from "./api";
 import { generateWireVizYaml, renderWireVizFallbackSvg, type WireVizBench } from "./wireviz";
 import { buildFritzingFzzBytes, generateFritzingFz, renderFritzingSvg, type FritzingBench } from "./fritzing";
+import {
+  generateLtspiceAsc,
+  generateLtspiceCir,
+  renderLtspiceWaveformSvg,
+  simulateLtspiceFallback,
+  summarizeLtspice,
+  type LtspiceBench,
+  type SpicePoint,
+} from "./ltspice";
 import { modelFor } from "./models";
 import { evaluateCircuit, isAutoDirectionRs485 } from "./circuit";
 import { LabAudio } from "./lab/audio";
@@ -161,6 +170,9 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   let fritzingXml = "";
   let fritzingSvg = "";
   let fritzingFzz: Uint8Array | null = null;
+  let ltspiceAsc = "";
+  let ltspiceCir = "";
+  let ltspiceSvg = "";
   let photoPayload: { dataUrl: string; filename: string; hints: Record<string, number> } | null = null;
   let photoLoadPromise: Promise<void> | null = null;
   let selectedPhotoFile: File | null = null;
@@ -181,6 +193,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
         <button type="button" class="guide-btn" data-fix>Make Circuit Work</button>
         <button type="button" class="guide-btn" data-wireviz>Create WireViz</button>
         <button type="button" class="guide-btn" data-fritzing>Create Fritzing</button>
+        <button type="button" class="guide-btn" data-ltspice>Create LTspice</button>
         <button type="button" class="guide-btn" data-dual-board>Dual Board</button>
         <button type="button" class="guide-btn sim-clear" data-reset>Clear Wires</button>
         <button type="button" class="guide-btn ghost" data-preset="lab">Full Lab</button>
@@ -291,6 +304,26 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
           <button type="button" class="guide-btn" data-fritzing-regen>Regenerate</button>
         </div>
       </div>
+      <div class="sim-fix sim-wireviz" data-ltspice-panel hidden>
+        <p data-ltspice-status>Generate an LTspice transient from the current bench.</p>
+        <p class="sim-wireviz-badge" data-ltspice-badge hidden></p>
+        <div data-ltspice-metrics></div>
+        <div class="sim-wireviz-svg" data-ltspice-svg hidden></div>
+        <div class="sim-replace-tabs">
+          <button type="button" class="guide-btn ghost" data-ltspice-tab="plot">Waveform</button>
+          <button type="button" class="guide-btn ghost" data-ltspice-tab="asc">LTspice .asc</button>
+          <button type="button" class="guide-btn ghost" data-ltspice-tab="cir">SPICE .cir</button>
+        </div>
+        <pre class="sim-wireviz-yaml" data-ltspice-asc hidden></pre>
+        <pre class="sim-wireviz-yaml" data-ltspice-cir hidden></pre>
+        <div class="sim-replace-tabs">
+          <button type="button" class="guide-btn" data-ltspice-asc-dl>Download .asc</button>
+          <button type="button" class="guide-btn ghost" data-ltspice-cir-dl>Download .cir</button>
+          <button type="button" class="guide-btn ghost" data-ltspice-svg-dl>Download .svg</button>
+          <button type="button" class="guide-btn ghost" data-ltspice-copy>Copy .cir</button>
+          <button type="button" class="guide-btn" data-ltspice-regen>Regenerate</button>
+        </div>
+      </div>
         <div class="sim-tooltip" data-tooltip hidden></div>
         <p class="sim-fallback" data-fallback hidden>This browser has no WebGL, so the 3D lab cannot start. Use the HUD pin buttons below to keep wiring.</p>
         <div class="sim-fallback-pins" data-fallback-pins hidden></div>
@@ -318,6 +351,8 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   const wirevizPanel = root.querySelector("[data-wireviz-panel]") as HTMLElement;
   const fritzingBtn = root.querySelector("[data-fritzing]") as HTMLButtonElement;
   const fritzingPanel = root.querySelector("[data-fritzing-panel]") as HTMLElement;
+  const ltspiceBtn = root.querySelector("[data-ltspice]") as HTMLButtonElement;
+  const ltspicePanel = root.querySelector("[data-ltspice-panel]") as HTMLElement;
   const removeBtn = root.querySelector("[data-remove]") as HTMLButtonElement;
   const removePanel = root.querySelector("[data-remove-panel]") as HTMLElement;
   const repositionPalette = root.querySelector("[data-reposition-palette]") as HTMLElement;
@@ -414,6 +449,23 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   fritzingPanel.querySelector("[data-fritzing-fz]")?.addEventListener("click", () => downloadText("bench-fritzing.fz", fritzingXml, "application/xml"));
   fritzingPanel.querySelector("[data-fritzing-svg-dl]")?.addEventListener("click", () => downloadText("bench-fritzing.svg", fritzingSvg, "image/svg+xml"));
   fritzingPanel.querySelector("[data-fritzing-regen]")?.addEventListener("click", () => openFritzingDrawer());
+  ltspiceBtn.addEventListener("click", () => {
+    if (!ltspicePanel.hidden) closeLtspiceDrawer();
+    else void openLtspiceDrawer();
+  });
+  ltspicePanel.querySelectorAll("[data-ltspice-tab]").forEach((button) => {
+    button.addEventListener("click", () => setLtspiceTab((button as HTMLElement).dataset.ltspiceTab || "plot"));
+  });
+  ltspicePanel.querySelector("[data-ltspice-copy]")?.addEventListener("click", () => {
+    void navigator.clipboard.writeText(ltspiceCir);
+    (ltspicePanel.querySelector("[data-ltspice-status]") as HTMLElement).textContent = "Copied SPICE netlist.";
+  });
+  ltspicePanel.querySelector("[data-ltspice-asc-dl]")?.addEventListener("click", () => downloadText("bench-ltspice.asc", ltspiceAsc, "text/plain"));
+  ltspicePanel.querySelector("[data-ltspice-cir-dl]")?.addEventListener("click", () => downloadText("bench-ltspice.cir", ltspiceCir, "text/plain"));
+  ltspicePanel.querySelector("[data-ltspice-svg-dl]")?.addEventListener("click", () => downloadText("bench-ltspice.svg", ltspiceSvg, "image/svg+xml"));
+  ltspicePanel.querySelector("[data-ltspice-regen]")?.addEventListener("click", () => {
+    void openLtspiceDrawer();
+  });
   removeBtn.addEventListener("click", () => setRemoveMode(Boolean(removePanel.hidden)));
   root.querySelector("[data-models]")?.addEventListener("click", () => {
     closeDrawers();
@@ -537,7 +589,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   }
 
   function openDrawers(): HTMLElement[] {
-    return [palette, repositionPalette, replacePanel, removePanel, fixPanel, wirevizPanel, fritzingPanel, coachPanel].filter((drawer) => !drawer.hidden);
+    return [palette, repositionPalette, replacePanel, removePanel, fixPanel, wirevizPanel, fritzingPanel, ltspicePanel, coachPanel].filter((drawer) => !drawer.hidden);
   }
 
   function anyDrawerOpen(): boolean {
@@ -552,6 +604,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     if (!fixPanel.hidden) closeFixDrawer();
     if (!wirevizPanel.hidden) closeWireVizDrawer();
     if (!fritzingPanel.hidden) closeFritzingDrawer();
+    if (!ltspicePanel.hidden) closeLtspiceDrawer();
     coachPanel.hidden = true;
     window.dispatchEvent(new Event("diystudio:close-models"));
   }
@@ -565,6 +618,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       if (!fixPanel.hidden) closeFixDrawer();
       if (!wirevizPanel.hidden) closeWireVizDrawer();
     if (!fritzingPanel.hidden) closeFritzingDrawer();
+    if (!ltspicePanel.hidden) closeLtspiceDrawer();
       coachPanel.hidden = true;
     }
     selectedPin = null;
@@ -588,6 +642,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       if (!fixPanel.hidden) closeFixDrawer();
       if (!wirevizPanel.hidden) closeWireVizDrawer();
     if (!fritzingPanel.hidden) closeFritzingDrawer();
+    if (!ltspicePanel.hidden) closeLtspiceDrawer();
       coachPanel.hidden = true;
     }
     repositionPalette.hidden = !repositionMode;
@@ -769,6 +824,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       if (!fixPanel.hidden) closeFixDrawer();
       if (!wirevizPanel.hidden) closeWireVizDrawer();
     if (!fritzingPanel.hidden) closeFritzingDrawer();
+    if (!ltspicePanel.hidden) closeLtspiceDrawer();
       coachPanel.hidden = true;
     }
     replacePanel.hidden = !replaceMode;
@@ -1158,6 +1214,64 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     xmlBox.textContent = fritzingXml;
     setFritzingTab("diagram");
     status.textContent = "Fritzing breadboard ready. Download the .fzz bundle to open it in Fritzing.";
+  }
+
+  function ltspiceBench(): LtspiceBench {
+    return wirevizBench();
+  }
+
+  function closeLtspiceDrawer() {
+    ltspicePanel.hidden = true;
+  }
+
+  function setLtspiceTab(tab: string) {
+    const svgBox = ltspicePanel.querySelector("[data-ltspice-svg]") as HTMLElement;
+    const ascBox = ltspicePanel.querySelector("[data-ltspice-asc]") as HTMLElement;
+    const cirBox = ltspicePanel.querySelector("[data-ltspice-cir]") as HTMLElement;
+    svgBox.hidden = tab !== "plot";
+    ascBox.hidden = tab !== "asc";
+    cirBox.hidden = tab !== "cir";
+  }
+
+  async function openLtspiceDrawer() {
+    closeDrawers();
+    ltspicePanel.hidden = false;
+    const status = ltspicePanel.querySelector("[data-ltspice-status]") as HTMLElement;
+    const badge = ltspicePanel.querySelector("[data-ltspice-badge]") as HTMLElement;
+    const metrics = ltspicePanel.querySelector("[data-ltspice-metrics]") as HTMLElement;
+    const svgBox = ltspicePanel.querySelector("[data-ltspice-svg]") as HTMLElement;
+    const ascBox = ltspicePanel.querySelector("[data-ltspice-asc]") as HTMLElement;
+    const cirBox = ltspicePanel.querySelector("[data-ltspice-cir]") as HTMLElement;
+    const bench = ltspiceBench();
+    ltspiceAsc = generateLtspiceAsc(bench);
+    ltspiceCir = generateLtspiceCir(bench);
+    ascBox.textContent = ltspiceAsc;
+    cirBox.textContent = ltspiceCir;
+    status.textContent = "Running the bench transient…";
+    let points: SpicePoint[] = simulateLtspiceFallback(bench);
+    let simulated = false;
+    try {
+      const result = await simulateSpice(ltspiceCir);
+      if (result.ok && result.points?.length) {
+        points = result.points;
+        simulated = true;
+      }
+    } catch {
+      simulated = false;
+    }
+    const summary = summarizeLtspice(bench, points);
+    ltspiceSvg = renderLtspiceWaveformSvg(bench, points);
+    svgBox.innerHTML = ltspiceSvg;
+    badge.hidden = false;
+    badge.textContent = simulated ? "Simulated by ngspice" : "Analytical SPICE Preview";
+    metrics.innerHTML = `
+      <p><strong>Min 5V Rail:</strong> ${summary.min5.toFixed(2)} V${summary.brownout ? " · brownout risk" : ""}</p>
+      <p><strong>ESP32 RX Peak:</strong> ${summary.peakRx.toFixed(2)} V ${summary.rxSafe ? "(Safe)" : "(Exceeds 3.6 V max!)"}</p>
+      <p><strong>Bulk cap:</strong> ${summary.model.bulk ? "present" : "absent"}</p>
+      ${summary.model.ledLoop ? `<p><strong>LED current:</strong> ${(summary.ledCurrent * 1000).toFixed(1)} mA</p>` : ""}
+    `;
+    setLtspiceTab("plot");
+    status.textContent = "LTspice transient ready. Download the .asc to open it in LTspice.";
   }
 
   function downloadBytes(filename: string, bytes: Uint8Array, type: string) {

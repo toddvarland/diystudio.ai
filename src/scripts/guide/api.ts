@@ -93,6 +93,19 @@ export async function makeCircuitWork(payload: Record<string, unknown>) {
   });
 }
 
+export async function simulateSpice(netlist: string) {
+  return request<{
+    ok: boolean;
+    simulator: "ngspice" | "client-fallback";
+    points?: Array<{ time: number; v5: number; v3v3: number; uartRx: number }>;
+    rawLog?: string;
+    error?: string;
+  }>("/api/guide/spice", {
+    method: "POST",
+    body: JSON.stringify({ netlist }),
+  });
+}
+
 export async function renderWireViz(yaml: string) {
   return request<{ ok: boolean; svg?: string; renderer: "wireviz-cli" | "client-fallback"; error?: string }>("/api/guide/wireviz", {
     method: "POST",

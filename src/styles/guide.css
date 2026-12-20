@@ -377,9 +377,23 @@
   white-space: nowrap;
 }
 
+.sim-fix {
+  margin: 0.45rem 0;
+  padding: 0.65rem 0.7rem;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  display: grid;
+  gap: 0.45rem;
+}
+
+.sim-fix[hidden] {
+  display: none;
+}
+
 .sim-shell.is-expanded .sim-wire-palette,
 .sim-shell.is-expanded .sim-replace,
-.sim-shell.is-expanded .sim-coach-drawer {
+.sim-shell.is-expanded .sim-coach-drawer,
+.sim-shell.is-expanded .sim-fix {
   position: absolute;
   top: 0.5rem;
   left: 0.5rem;

@@ -38,6 +38,7 @@ export interface GameState {
   components?: Record<string, unknown>;
   layout?: Record<string, { x: number; z: number; rot: number }>;
   dualBoard?: boolean;
+  helpers?: unknown[];
   lastEvent?: { type: string; at: string; detail?: Record<string, unknown> };
 }
 

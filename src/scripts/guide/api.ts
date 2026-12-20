@@ -75,6 +75,20 @@ export async function sendEvent(
   });
 }
 
+export async function makeCircuitWork(payload: Record<string, unknown>) {
+  return request<{
+    summary: string;
+    preservedSlots: string[];
+    addComponents: Array<{ id: string; name: string; kind: string; reason: string; pins: Array<{ id: string; label: string; col: number; row: string }> }>;
+    replaceComponents: Array<{ slot: string; name: string; reason: string; specs: Record<string, string | number> }>;
+    wires: Array<{ from: string; to: string }>;
+    source: string;
+  }>("/api/guide/make-circuit-work", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function identifyComponent(payload: Record<string, unknown>) {
   return request<Record<string, unknown>>("/api/guide/identify-component", {
     method: "POST",

@@ -180,4 +180,40 @@ const replaced = await req(`/api/session/${sessionId}/event`, {
 });
 assert(replaced.data.state.components.led.name === "green LED", "component override was not persisted");
 
+const bothLocked = await req("/api/guide/make-circuit-work", {
+  method: "POST",
+  body: JSON.stringify({
+    projectGoal: "esphome-midea-xye",
+    components: {
+      esp32: { name: "Huzzah32 Feather", userReplaced: true, specs: { logicVoltage: "3.3V" } },
+      max485: { name: "TTL to RS485 UART Level Converter", userReplaced: true, specs: { logicVoltage: "5V" } },
+      resistor: { name: "220 Ω", userReplaced: false, specs: { resistanceOhms: 220 } },
+      led: { name: "LED", userReplaced: false, specs: { ledColor: "red" } },
+    },
+    layout: { esp32: { x: 0.1, z: 0.2, rot: 0 }, max485: { x: 0.3, z: 0.1, rot: 90 } },
+    dualBoard: false,
+    wires: [],
+    placed: ["esp32", "max485"],
+  }),
+});
+assert(bothLocked.status === 200, "make-circuit-work failed for locked replacements");
+assert(bothLocked.data.source === "Local Circuit Guide" || bothLocked.data.source === "OpenAI AI Guide", "fix plan source missing");
+assert(!bothLocked.data.replaceComponents.some((item) => item.slot === "esp32" || item.slot === "max485"), "user-replaced slots must never be returned in replaceComponents");
+assert(bothLocked.data.preservedSlots.includes("esp32") && bothLocked.data.preservedSlots.includes("max485"), "locked slots must be preserved");
+assert(bothLocked.data.addComponents.some((item) => item.id === "level-shifter"), "locked 3.3 V ESP32 and 5 V RS-485 need a level shifter");
+assert(Array.isArray(bothLocked.data.wires) && bothLocked.data.wires.length > 0, "fix plan must return working wires");
+
+const espOnly = await req("/api/guide/make-circuit-work", {
+  method: "POST",
+  body: JSON.stringify({
+    components: {
+      esp32: { name: "Huzzah32 Feather", userReplaced: true, specs: { logicVoltage: "3.3V" } },
+      max485: { name: "MAX485", userReplaced: false, specs: { logicVoltage: "5V" } },
+    },
+  }),
+});
+assert(espOnly.status === 200, "make-circuit-work failed for ESP32-only replacement");
+assert(!espOnly.data.replaceComponents.some((item) => item.slot === "esp32"), "replaced ESP32 must not be modified");
+assert(espOnly.data.replaceComponents.some((item) => item.slot === "max485"), "untouched MAX485 may be replaced");
+
 console.log("smoke ok", { sessionId, coach: health.data.coach, credits: topup.data.state.credits });

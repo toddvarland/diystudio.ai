@@ -8,17 +8,21 @@ import {
   BOARD_FACE_WIDTH,
   BOARD_WIDTH,
   HOLE_PITCH,
+  holePosition,
   holeX,
   holeZ,
   isDualBoard,
   secondBoardOffset,
+  type HoleRow,
 } from "./grid";
 import {
+  clearHelperPins,
   cloneLayout,
   DEFAULT_LAYOUT,
   ESP32_HEADER,
   PIN_OFFSETS,
   applyEspGeometry,
+  registerHelperPins,
   espHeaderZ,
   nextSeatedRotation,
   snapPoseToHoles,
@@ -60,16 +64,25 @@ export interface LabHandle {
   nudgeSelected: (dx: number, dz: number) => void;
   resetLayout: () => void;
   applyComponents: (components: Record<string, BenchComponent>) => void;
+  setHelpers: (helpers: HelperPart[], layout?: Layout) => void;
   setDualBoard: (on: boolean, rowSpan?: number) => void;
   getLayout: () => Layout;
   setLayout: (next: Layout) => void;
   dispose: () => void;
 }
 
+export interface HelperPart {
+  id: string;
+  name: string;
+  kind: string;
+  pins: Array<{ id: string; label: string; col: number; row: string }>;
+}
+
 export interface BenchComponent {
   name: string;
   source?: unknown;
   confidence?: unknown;
+  userReplaced?: boolean;
   specs?: {
     logicVoltage?: string;
     pinCount?: number;
@@ -116,6 +129,10 @@ export const LAB_PINS: PinMeta[] = [
 ];
 
 function pin(id: string, label: string, part: string, x: number, y: number, z: number): PinMeta {
+  return pinMeta(id, label, part, x, y, z);
+}
+
+function pinMeta(id: string, label: string, part: string, x = 0, y = 0.858, z = 0): PinMeta {
   return { id, label, part, position: new THREE.Vector3(x, y, z) };
 }
 
@@ -437,7 +454,7 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
 
   function applyLayout() {
     for (const [partId, pose] of Object.entries(layout)) {
-      const group = parts.get(partId);
+      const group = parts.get(partId) ?? parts.get(`helper:${partId}`);
       if (!group) continue;
       group.position.x = pose.x;
       group.position.z = pose.z;
@@ -474,7 +491,8 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
         group.visible = isDualBoard();
         continue;
       }
-      const placed = id === "hvac" || id === "breadboard" || circuit.placed.includes(id);
+      const helperId = id.startsWith("helper:") ? id.slice("helper:".length) : id;
+      const placed = id === "hvac" || id === "breadboard" || circuit.placed.includes(id) || circuit.placed.includes(helperId);
       group.visible = true;
       group.traverse((child) => {
         if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshStandardMaterial && child.userData.ghostable) {
@@ -516,6 +534,81 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
     }
   }
 
+  const helperPinIds = new Set<string>();
+
+  function clearHelpers() {
+    clearHelperPins();
+    for (const id of [...helperPinIds]) {
+      const mesh = pinMeshes.get(id);
+      if (mesh) {
+        scene.remove(mesh);
+        pinMeshes.delete(id);
+      }
+      const label = pinLabels.get(id);
+      if (label) {
+        scene.remove(label);
+        pinLabels.delete(id);
+      }
+      const index = LAB_PINS.findIndex((item) => item.id === id);
+      if (index >= 0) LAB_PINS.splice(index, 1);
+      helperPinIds.delete(id);
+    }
+    for (const [id, group] of [...parts.entries()]) {
+      if (!id.startsWith("helper:")) continue;
+      scene.remove(group);
+      parts.delete(id);
+      delete layout[id.slice("helper:".length)];
+    }
+  }
+
+  function addHelper(helper: HelperPart, saved?: { x: number; z: number; rot: number }) {
+    if (!helper.pins.length) return;
+    const holes = helper.pins.map((pin) => holePosition(pin.col, pin.row as HoleRow));
+    const origin = {
+      x: holes.reduce((sum, hole) => sum + hole.x, 0) / holes.length,
+      z: holes.reduce((sum, hole) => sum + hole.z, 0) / holes.length,
+    };
+    registerHelperPins(helper.id, helper.pins, origin);
+    const group = new THREE.Group();
+    const width = Math.max(...holes.map((hole) => hole.x)) - Math.min(...holes.map((hole) => hole.x)) + HOLE_PITCH * 1.6;
+    const depth = Math.max(...holes.map((hole) => hole.z)) - Math.min(...holes.map((hole) => hole.z)) + HOLE_PITCH * 1.6;
+    const color = helper.kind === "level-shifter" ? "#2f5f8a" : helper.kind === "termination" ? "#8a5a32" : "#3d6b4f";
+    const body = new THREE.Mesh(new THREE.BoxGeometry(Math.max(width, HOLE_PITCH * 2), 0.014, Math.max(depth, HOLE_PITCH * 1.4)), ghostMat(color));
+    body.userData.ghostable = true;
+    body.castShadow = true;
+    group.add(body);
+    for (const pin of helper.pins) {
+      const hole = holePosition(pin.col, pin.row as HoleRow);
+      const header = new THREE.Mesh(new THREE.BoxGeometry(HOLE_PITCH * 0.28, 0.03, HOLE_PITCH * 0.28), ghostMat("#c9b56a", 0.75));
+      header.position.set(hole.x - origin.x, -0.018, hole.z - origin.z);
+      header.userData.ghostable = true;
+      group.add(header);
+      const meta = pinMeta(pin.id, pin.label, helper.id);
+      LAB_PINS.push(meta);
+      helperPinIds.add(pin.id);
+      const mesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.006, 0.006, 0.028, 10),
+        new THREE.MeshStandardMaterial({ color: "#d9c27a", metalness: 0.7, roughness: 0.3 }),
+      );
+      mesh.userData = { kind: "pin", id: pin.id, label: `${pin.label} · ${helper.name}` };
+      scene.add(mesh);
+      pinMeshes.set(pin.id, mesh);
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture(pin.label), depthTest: false }));
+      sprite.renderOrder = 12;
+      fitLabelSprite(sprite, pin.label, 0.02);
+      sprite.userData.pinId = pin.id;
+      sprite.visible = false;
+      scene.add(sprite);
+      pinLabels.set(pin.id, sprite);
+    }
+    addLabel(group, helper.name, 0, 0.12, 0);
+    group.position.set(origin.x, 0.878, origin.z);
+    group.userData = { kind: "part", id: helper.id, label: helper.name };
+    scene.add(group);
+    parts.set(`helper:${helper.id}`, group);
+    layout[helper.id] = snapPoseToHoles(helper.id, saved ?? { x: origin.x, z: origin.z, rot: 0 });
+  }
+
   return {
     sync(nextCircuit, nextReport, nextSelected, locked, nextWiring = false) {
       circuit = nextCircuit;
@@ -552,9 +645,15 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
       movePart(selectedPart, layout[selectedPart].x + dx, layout[selectedPart].z + dz, true);
     },
     resetLayout() {
+      clearHelpers();
       layout = cloneLayout(DEFAULT_LAYOUT);
       applyLayout();
       callbacks.onLayout?.(cloneLayout(layout));
+    },
+    setHelpers(helpers, saved) {
+      clearHelpers();
+      for (const helper of helpers) addHelper(helper, saved?.[helper.id]);
+      applyLayout();
     },
     applyComponents(components) {
       const esp = components.esp32;
@@ -582,7 +681,7 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
     },
     setLayout(next) {
       layout = cloneLayout(next);
-      for (const partId of ["esp32", "max485", "resistor", "led"]) {
+      for (const partId of Object.keys(layout)) {
         if (layout[partId]) layout[partId] = snapPoseToHoles(partId, layout[partId]);
       }
       applyLayout();

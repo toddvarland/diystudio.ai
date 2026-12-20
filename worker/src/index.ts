@@ -16,6 +16,7 @@ import {
 import { evaluateCircuit, stepCircuitReady } from "./circuit";
 import { coachCost, coachMode, liveCoach, mockCoach, mockStream } from "./coach";
 import { identifyComponent } from "./identify";
+import { makeCircuitWork, type MakeCircuitRequest } from "./makeCircuit";
 import { allGateIds, CATALOG, pathStartStep, resolveProject } from "./catalog";
 import { nextStepId, stepById } from "./project";
 import { grade } from "./quiz";
@@ -92,6 +93,16 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
       return json(await identifyComponent(env, body));
     } catch (error) {
       const message = error instanceof Error ? error.message : "identify failed";
+      return json({ error: message }, 400);
+    }
+  }
+
+  if (url.pathname === "/api/guide/make-circuit-work" && request.method === "POST") {
+    const body = (await readJson(request)) as MakeCircuitRequest;
+    try {
+      return json(await makeCircuitWork(env, body));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "make circuit work failed";
       return json({ error: message }, 400);
     }
   }
@@ -338,6 +349,7 @@ async function applyEvent(db: D1Database, state: GameState, body: Record<string,
     state.layout = bench.layout as GameState["layout"];
   }
   if (typeof bench?.dualBoard === "boolean") state.dualBoard = bench.dualBoard;
+  if (Array.isArray(bench?.helpers)) state.helpers = bench.helpers;
   const report = evaluateCircuit(state.circuit);
   state.mistakes = report.mistakes;
   state.ledLit = report.ledLit;

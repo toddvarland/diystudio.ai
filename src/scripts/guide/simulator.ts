@@ -1,8 +1,8 @@
-import { identifyComponent } from "./api";
+import { identifyComponent, makeCircuitWork } from "./api";
 import { evaluateCircuit } from "./circuit";
 import { LabAudio } from "./lab/audio";
 import type { Layout } from "./lab/layout";
-import { createLab, hasWebGL, type BenchComponent, type LabHandle } from "./lab/world";
+import { createLab, hasWebGL, type BenchComponent, type HelperPart, type LabHandle } from "./lab/world";
 import type { CircuitReport, CircuitState } from "./types";
 
 const PARTS = [
@@ -131,8 +131,8 @@ export interface SimulatorHandle {
   setLockedHvac: (locked: boolean) => void;
   onChange: (handler: (circuit: CircuitState, report: CircuitReport, eventType: string) => void) => void;
   getComponents: () => Record<string, BenchComponent>;
-  getBench: () => { components: Record<string, BenchComponent>; layout: Layout; dualBoard: boolean };
-  restoreBench: (bench: { components?: Record<string, BenchComponent>; layout?: Layout; dualBoard?: boolean }) => void;
+  getBench: () => { components: Record<string, BenchComponent>; layout: Layout; dualBoard: boolean; helpers: HelperPart[] };
+  restoreBench: (bench: { components?: Record<string, BenchComponent>; layout?: Layout; dualBoard?: boolean; helpers?: HelperPart[] }) => void;
 }
 
 export function mountSimulator(root: HTMLElement): SimulatorHandle {
@@ -145,6 +145,8 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   let dualBoard = false;
   let dualManual = false;
   let components: Record<string, BenchComponent> = {};
+  let helpers: HelperPart[] = [];
+  let fixPlan: Awaited<ReturnType<typeof makeCircuitWork>> | null = null;
   let photoPayload: { dataUrl: string; filename: string; hints: Record<string, number> } | null = null;
   let photoLoadPromise: Promise<void> | null = null;
   let selectedPhotoFile: File | null = null;
@@ -161,6 +163,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
         <button type="button" class="guide-btn" data-wire-mode>Add Wiring</button>
         <button type="button" class="guide-btn" data-reposition>Reposition Component</button>
         <button type="button" class="guide-btn" data-replace>Replace Component</button>
+        <button type="button" class="guide-btn" data-fix>Make Circuit Work</button>
         <button type="button" class="guide-btn" data-dual-board>Dual Board</button>
         <button type="button" class="guide-btn sim-clear" data-reset>Clear Wires</button>
         <button type="button" class="guide-btn ghost" data-preset="lab">Full Lab</button>
@@ -222,6 +225,15 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
         <div class="sim-replace-result" data-replace-result hidden></div>
       </div>
       <div class="sim-coach-drawer" data-coach-panel hidden></div>
+      <div class="sim-fix" data-fix-panel hidden>
+        <p data-fix-status>Ask the AI Guide to make this bench work without changing parts you replaced.</p>
+        <div data-fix-plan hidden></div>
+        <div class="sim-replace-tabs">
+          <button type="button" class="guide-btn" data-apply-fix hidden>Apply Fix</button>
+          <button type="button" class="guide-btn ghost" data-cancel-fix>Cancel</button>
+          <button type="button" class="guide-btn ghost" data-clear-helpers>Clear Added Parts</button>
+        </div>
+      </div>
         <div class="sim-tooltip" data-tooltip hidden></div>
         <p class="sim-fallback" data-fallback hidden>This browser has no WebGL, so the 3D lab cannot start. Use the HUD pin buttons below to keep wiring.</p>
         <div class="sim-fallback-pins" data-fallback-pins hidden></div>
@@ -243,6 +255,8 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   const repositionBtn = root.querySelector("[data-reposition]") as HTMLButtonElement;
   const replaceBtn = root.querySelector("[data-replace]") as HTMLButtonElement;
   const replacePanel = root.querySelector("[data-replace-panel]") as HTMLElement;
+  const fixBtn = root.querySelector("[data-fix]") as HTMLButtonElement;
+  const fixPanel = root.querySelector("[data-fix-panel]") as HTMLElement;
   const repositionPalette = root.querySelector("[data-reposition-palette]") as HTMLElement;
   const palette = root.querySelector("[data-wire-palette]") as HTMLElement;
   const wireActions = root.querySelector("[data-wire-actions]") as HTMLElement;
@@ -299,6 +313,10 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   wireBtn.addEventListener("click", () => setWiringMode(!wiringMode));
   repositionBtn.addEventListener("click", () => setRepositionMode(!repositionMode));
   replaceBtn.addEventListener("click", () => setReplaceMode(!replaceMode));
+  fixBtn.addEventListener("click", () => void openFixDrawer());
+  fixPanel.querySelector("[data-cancel-fix]")?.addEventListener("click", () => closeFixDrawer());
+  fixPanel.querySelector("[data-apply-fix]")?.addEventListener("click", () => applyFixPlan());
+  fixPanel.querySelector("[data-clear-helpers]")?.addEventListener("click", () => clearHelpers());
   root.querySelector("button[data-dual-board]")?.addEventListener("click", () => {
     dualManual = true;
     dualBoard = !dualBoard;
@@ -316,7 +334,10 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       lab?.nudgeSelected(dx, dz);
     });
   });
-  root.querySelector("[data-reset-layout]")?.addEventListener("click", () => lab?.resetLayout());
+  root.querySelector("[data-reset-layout]")?.addEventListener("click", () => {
+    lab?.resetLayout();
+    clearHelpers(false);
+  });
   root.querySelector("[data-coach-drawer]")?.addEventListener("click", () => {
     coachPanel.hidden = !coachPanel.hidden;
     refreshCoachDrawer();
@@ -326,6 +347,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     if (wiringMode) setWiringMode(false);
     else if (repositionMode) setRepositionMode(false);
     else if (replaceMode) setReplaceMode(false);
+    else if (!fixPanel.hidden) closeFixDrawer();
     else if (expanded) setExpanded(false);
   });
   window.addEventListener("resize", () => lab?.resize());
@@ -536,12 +558,15 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       components: structuredClone(components),
       layout: lab?.getLayout() ?? {},
       dualBoard,
+      helpers: structuredClone(helpers),
     }),
     restoreBench: (bench) => {
       components = structuredClone(bench.components ?? {});
+      helpers = structuredClone(bench.helpers ?? []);
       dualBoard = Boolean(bench.dualBoard);
       lab?.setDualBoard(dualBoard, components.esp32?.specs?.rowSpan ?? 9);
       lab?.applyComponents(components);
+      lab?.setHelpers(helpers, bench.layout);
       if (bench.layout) lab?.setLayout(bench.layout);
       (root.querySelector("button[data-dual-board]") as HTMLButtonElement).textContent = dualBoard ? "Single Board" : "Dual Board";
       shell.dataset.dualBoard = dualBoard ? "true" : "false";
@@ -777,7 +802,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       ledColor: (box.querySelector("[data-edit-color]") as HTMLInputElement).value.trim() || undefined,
       pcbColor: ((identified.specs ?? {}) as { pcbColor?: string }).pcbColor,
     };
-    components[slot] = { name, specs, source: identified.source, confidence: identified.confidence };
+    components[slot] = { name, specs, source: identified.source, confidence: identified.confidence, userReplaced: true };
     if (!circuit.placed.includes(slot)) circuit.placed = [...circuit.placed, slot];
     if (slot === "esp32" && (specs.rowSpan ?? 9) >= 10) dualBoard = true;
     if (slot === "esp32") lab?.setDualBoard(dualBoard, specs.rowSpan ?? 9);
@@ -789,6 +814,124 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     (replacePanel.querySelector("[data-replace-status]") as HTMLElement).textContent = `Replaced ${name}. Choose another component to replace.`;
     replacePanel.scrollTop = 0;
     emitReplace(slot, components[slot]);
+  }
+
+  function slotLocked(slot: string): boolean {
+    const part = components[slot];
+    return Boolean(part && part.userReplaced !== false);
+  }
+
+  function benchPayload() {
+    const slots = ["esp32", "max485", "resistor", "led"] as const;
+    const defaults: Record<string, { name: string; specs: BenchComponent["specs"] }> = {
+      esp32: { name: "ESP32", specs: { logicVoltage: "3.3V" } },
+      max485: { name: "MAX485", specs: { logicVoltage: "5V" } },
+      resistor: { name: "220 Ω", specs: { resistanceOhms: 220 } },
+      led: { name: "LED", specs: { ledColor: "red" } },
+    };
+    return {
+      projectGoal: new URLSearchParams(location.search).get("project") || "esphome-midea-xye",
+      components: Object.fromEntries(
+        slots.map((slot) => {
+          const part = components[slot];
+          return [
+            slot,
+            {
+              name: part?.name || defaults[slot].name,
+              userReplaced: slotLocked(slot),
+              specs: part?.specs || defaults[slot].specs,
+            },
+          ];
+        }),
+      ),
+      layout: lab?.getLayout() ?? {},
+      dualBoard,
+      wires: circuit.wires.map((wire) => ({ from: wire.from, to: wire.to })),
+      placed: circuit.placed,
+      acMarkedLive: circuit.acMarkedLive,
+    };
+  }
+
+  async function openFixDrawer() {
+    fixPanel.hidden = false;
+    fixBtn.textContent = "Make Circuit Work";
+    const status = fixPanel.querySelector("[data-fix-status]") as HTMLElement;
+    const planBox = fixPanel.querySelector("[data-fix-plan]") as HTMLElement;
+    const applyBtn = fixPanel.querySelector("[data-apply-fix]") as HTMLButtonElement;
+    status.textContent = "Asking the AI Guide to read this bench…";
+    planBox.hidden = true;
+    applyBtn.hidden = true;
+    try {
+      fixPlan = await makeCircuitWork(benchPayload());
+      const locked = new Set(Object.keys(components).filter((slot) => slotLocked(slot)));
+      fixPlan.replaceComponents = fixPlan.replaceComponents.filter((item) => !locked.has(item.slot));
+      status.textContent = `${fixPlan.source}. ${fixPlan.summary}`;
+      planBox.hidden = false;
+      planBox.innerHTML = `
+        <p><strong>Kept as replaced:</strong> ${fixPlan.preservedSlots.join(", ") || "none"}</p>
+        <p><strong>Add:</strong> ${fixPlan.addComponents.map((item) => item.name).join(", ") || "none"}</p>
+        <p><strong>Replace unlocked slots:</strong> ${fixPlan.replaceComponents.map((item) => `${item.slot} → ${item.name}`).join(", ") || "none"}</p>
+        <p><strong>Wires:</strong> ${fixPlan.wires.length} jumpers for the working circuit.</p>
+      `;
+      applyBtn.hidden = false;
+    } catch (error) {
+      status.textContent = error instanceof Error ? error.message : "The AI Guide could not plan a fix.";
+    }
+  }
+
+  function closeFixDrawer() {
+    fixPanel.hidden = true;
+    fixPlan = null;
+  }
+
+  function applyFixPlan() {
+    if (!fixPlan) return;
+    const savedLayout = lab?.getLayout() ?? {};
+    const locked = ["esp32", "max485", "resistor", "led"].filter((slot) => slotLocked(slot));
+    for (const replacement of fixPlan.replaceComponents) {
+      if (locked.includes(replacement.slot) || slotLocked(replacement.slot)) continue;
+      components[replacement.slot] = {
+        name: replacement.name,
+        specs: replacement.specs as BenchComponent["specs"],
+        source: fixPlan.source,
+        userReplaced: false,
+      };
+    }
+    helpers = fixPlan.addComponents.map((item) => ({
+      id: item.id,
+      name: item.name,
+      kind: item.kind,
+      pins: item.pins,
+    }));
+    for (const part of ["esp32", "resistor", "led", "max485", ...helpers.map((item) => item.id)]) {
+      if (!circuit.placed.includes(part)) circuit.placed = [...circuit.placed, part];
+    }
+    lab?.applyComponents(components);
+    lab?.setHelpers(helpers, savedLayout);
+    const restored = { ...savedLayout };
+    for (const slot of locked) {
+      if (savedLayout[slot]) restored[slot] = savedLayout[slot];
+    }
+    lab?.setLayout({ ...(lab?.getLayout() ?? {}), ...restored });
+    circuit.wires = fixPlan.wires.map((wire, index) => ({
+      id: `fix-${index}-${wire.from}-${wire.to}`,
+      from: wire.from,
+      to: wire.to,
+    }));
+    const status = fixPanel.querySelector("[data-fix-status]") as HTMLElement;
+    status.textContent = `Applied. ${locked.length ? `Left ${locked.join(", ")} unchanged.` : "Unlocked parts and wiring are updated."}`;
+    emit("make-circuit-work");
+  }
+
+  function clearHelpers(notify = true) {
+    const helperIds = new Set(helpers.map((item) => item.id));
+    const helperPins = new Set(helpers.flatMap((item) => item.pins.map((pin) => pin.id)));
+    helpers = [];
+    lab?.setHelpers([]);
+    circuit.placed = circuit.placed.filter((id) => !helperIds.has(id));
+    circuit.wires = circuit.wires.filter((wire) => !helperPins.has(wire.from) && !helperPins.has(wire.to));
+    if (notify) emit("clear-helpers");
+    else sync();
   }
 
   function emitReplace(slot: string, component: BenchComponent | null) {

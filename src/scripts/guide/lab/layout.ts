@@ -90,6 +90,52 @@ const REFERENCE_PIN: Record<string, string> = {
   max485: "max.vcc",
 };
 
+const BASE_PIN_IDS = new Set([
+  "esp32.3v3",
+  "esp32.gnd",
+  "esp32.vin",
+  "esp32.gpio2",
+  "esp32.gpio4",
+  "esp32.gpio16",
+  "esp32.gpio17",
+  "esp32.gpio18",
+  "esp32.gpio21",
+  "res.a",
+  "res.b",
+  "led.anode",
+  "led.cathode",
+  "max.vcc",
+  "max.gnd",
+  "max.ro",
+  "max.di",
+  "max.de",
+  "max.re",
+  "max.a",
+  "max.b",
+]);
+
+export function clearHelperPins() {
+  for (const id of Object.keys(PIN_OFFSETS)) {
+    if (!BASE_PIN_IDS.has(id)) delete PIN_OFFSETS[id];
+  }
+  for (const id of Object.keys(REFERENCE_PIN)) {
+    if (!["esp32", "resistor", "led", "max485"].includes(id)) delete REFERENCE_PIN[id];
+  }
+}
+
+export function registerHelperPins(
+  partId: string,
+  pins: Array<{ id: string; col: number; row: string }>,
+  origin: { x: number; z: number },
+) {
+  if (!pins.length) return;
+  REFERENCE_PIN[partId] = pins[0].id;
+  for (const pin of pins) {
+    const hole = holePosition(pin.col, pin.row as HoleRow);
+    PIN_OFFSETS[pin.id] = { part: partId, x: hole.x - origin.x, z: hole.z - origin.z, y: 0.858 };
+  }
+}
+
 function maxPin(index: number, row: HoleRow): { x: number; z: number } {
   const hole = holePosition(40 + index, row);
   const origin = DEFAULT_LAYOUT.max485;

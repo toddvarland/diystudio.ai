@@ -45,4 +45,13 @@ assert(!stripped.replaceComponents.some((item) => item.slot === "esp32"), "guard
 assert(stripped.replaceComponents.some((item) => item.slot === "led"), "unlocked slots may still be replaced");
 assert(userReplacedSlots({ esp32: { userReplaced: true } }).includes("esp32"), "userReplaced flag must lock the slot");
 
+const withoutLed = localFixPlan({
+  removed: ["led", "resistor"],
+  components: {
+    esp32: { name: "Huzzah32 Feather", userReplaced: true, specs: { logicVoltage: "3.3V" } },
+  },
+});
+assert(!withoutLed.wires.some((wire) => wire.from.startsWith("led") || wire.to.startsWith("led") || wire.from.startsWith("res") || wire.to.startsWith("res")), "removed LED and resistor pins must not be wired");
+assert(!withoutLed.replaceComponents.some((item) => item.slot === "resistor"), "a removed resistor must not be replaced");
+
 console.log("make circuit unit ok");

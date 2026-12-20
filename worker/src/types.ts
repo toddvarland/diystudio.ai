@@ -41,6 +41,7 @@ export interface GameState {
   layout?: Record<string, { x: number; z: number; rot: number }>;
   dualBoard?: boolean;
   helpers?: unknown[];
+  removed?: string[];
   lastEvent?: GameEvent;
 }
 

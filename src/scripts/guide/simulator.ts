@@ -131,8 +131,8 @@ export interface SimulatorHandle {
   setLockedHvac: (locked: boolean) => void;
   onChange: (handler: (circuit: CircuitState, report: CircuitReport, eventType: string) => void) => void;
   getComponents: () => Record<string, BenchComponent>;
-  getBench: () => { components: Record<string, BenchComponent>; layout: Layout; dualBoard: boolean; helpers: HelperPart[] };
-  restoreBench: (bench: { components?: Record<string, BenchComponent>; layout?: Layout; dualBoard?: boolean; helpers?: HelperPart[] }) => void;
+  getBench: () => { components: Record<string, BenchComponent>; layout: Layout; dualBoard: boolean; helpers: HelperPart[]; removed: string[] };
+  restoreBench: (bench: { components?: Record<string, BenchComponent>; layout?: Layout; dualBoard?: boolean; helpers?: HelperPart[]; removed?: string[] }) => void;
 }
 
 export function mountSimulator(root: HTMLElement): SimulatorHandle {
@@ -146,6 +146,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   let dualManual = false;
   let components: Record<string, BenchComponent> = {};
   let helpers: HelperPart[] = [];
+  let removed: string[] = [];
   let fixPlan: Awaited<ReturnType<typeof makeCircuitWork>> | null = null;
   let photoPayload: { dataUrl: string; filename: string; hints: Record<string, number> } | null = null;
   let photoLoadPromise: Promise<void> | null = null;
@@ -163,6 +164,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
         <button type="button" class="guide-btn" data-wire-mode>Add Wiring</button>
         <button type="button" class="guide-btn" data-reposition>Reposition Component</button>
         <button type="button" class="guide-btn" data-replace>Replace Component</button>
+        <button type="button" class="guide-btn" data-remove>Remove Component</button>
         <button type="button" class="guide-btn" data-fix>Make Circuit Work</button>
         <button type="button" class="guide-btn" data-dual-board>Dual Board</button>
         <button type="button" class="guide-btn sim-clear" data-reset>Clear Wires</button>
@@ -225,6 +227,13 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
         <div class="sim-replace-result" data-replace-result hidden></div>
       </div>
       <div class="sim-coach-drawer" data-coach-panel hidden></div>
+      <div class="sim-fix" data-remove-panel hidden>
+        <p>Remove a part from the breadboard. Its wires come off with it. Remaining parts stay where they are.</p>
+        <div data-remove-list></div>
+        <p><strong>Removed Components</strong></p>
+        <div data-removed-list></div>
+        <button type="button" class="guide-btn ghost" data-restore-all>Restore All</button>
+      </div>
       <div class="sim-fix" data-fix-panel hidden>
         <p data-fix-status>Ask the AI Guide to make this bench work without changing parts you replaced.</p>
         <div data-fix-plan hidden></div>
@@ -257,6 +266,8 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   const replacePanel = root.querySelector("[data-replace-panel]") as HTMLElement;
   const fixBtn = root.querySelector("[data-fix]") as HTMLButtonElement;
   const fixPanel = root.querySelector("[data-fix-panel]") as HTMLElement;
+  const removeBtn = root.querySelector("[data-remove]") as HTMLButtonElement;
+  const removePanel = root.querySelector("[data-remove-panel]") as HTMLElement;
   const repositionPalette = root.querySelector("[data-reposition-palette]") as HTMLElement;
   const palette = root.querySelector("[data-wire-palette]") as HTMLElement;
   const wireActions = root.querySelector("[data-wire-actions]") as HTMLElement;
@@ -314,6 +325,8 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   repositionBtn.addEventListener("click", () => setRepositionMode(!repositionMode));
   replaceBtn.addEventListener("click", () => setReplaceMode(!replaceMode));
   fixBtn.addEventListener("click", () => void openFixDrawer());
+  removeBtn.addEventListener("click", () => setRemoveMode(Boolean(removePanel.hidden)));
+  removePanel.querySelector("[data-restore-all]")?.addEventListener("click", () => restoreAll());
   fixPanel.querySelector("[data-cancel-fix]")?.addEventListener("click", () => closeFixDrawer());
   fixPanel.querySelector("[data-apply-fix]")?.addEventListener("click", () => applyFixPlan());
   fixPanel.querySelector("[data-clear-helpers]")?.addEventListener("click", () => clearHelpers());
@@ -348,6 +361,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     else if (repositionMode) setRepositionMode(false);
     else if (replaceMode) setReplaceMode(false);
     else if (!fixPanel.hidden) closeFixDrawer();
+    else if (!removePanel.hidden) setRemoveMode(false);
     else if (expanded) setExpanded(false);
   });
   window.addEventListener("resize", () => lab?.resize());
@@ -359,7 +373,9 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
         onPin: handlePin,
         onPart: (partId) => {
           if (partId === "hvac") return;
+          if (removed.includes(partId)) return;
           if (repositionMode) {
+            if (!circuit.placed.includes(partId)) return;
             lab?.selectPart(partId);
             statusEl.textContent = `Selected ${partId}. Drag it, click the breadboard, or use Rotate / nudge.`;
             return;
@@ -436,7 +452,20 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     sync();
   }
 
+  function pinPart(pin: string): string {
+    if (pin.startsWith("esp32")) return "esp32";
+    if (pin.startsWith("res")) return "resistor";
+    if (pin.startsWith("led")) return "led";
+    if (pin.startsWith("max")) return "max485";
+    if (pin.startsWith("hvac")) return "hvac";
+    return helpers.find((helper) => helper.pins.some((item) => item.id === pin))?.id ?? pin;
+  }
+
   function placePart(partId: string) {
+    if (removed.includes(partId)) {
+      restorePart(partId);
+      return;
+    }
     if (!circuit.placed.includes(partId)) {
       circuit.placed = [...circuit.placed, partId];
       audio.snap();
@@ -445,15 +474,8 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   }
 
   function handlePin(pin: string) {
-    const part = pin.startsWith("esp32")
-      ? "esp32"
-      : pin.startsWith("res")
-        ? "resistor"
-        : pin.startsWith("led")
-          ? "led"
-          : pin.startsWith("max")
-            ? "max485"
-            : "hvac";
+    const part = pinPart(pin);
+    if (removed.includes(part)) return;
     if (part !== "hvac" && !circuit.placed.includes(part)) return;
     if (part === "hvac" && hvacLocked) {
       statusEl.textContent = "XYE terminals stay locked until the isolation gate is confirmed.";
@@ -480,6 +502,10 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   function addPreset(preset: (typeof WIRE_PRESETS)[number]) {
     if (preset.id === "xye" && hvacLocked) {
       statusEl.textContent = "XYE terminals stay locked until the isolation gate is confirmed.";
+      return;
+    }
+    if (preset.parts.some((part) => removed.includes(part))) {
+      statusEl.textContent = "Restore the removed parts before adding that jumper set.";
       return;
     }
     for (const part of preset.parts) {
@@ -534,6 +560,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     statusEl.dataset.tone = report.faults.length ? "fault" : report.ledLit ? "ok" : "idle";
     pill.textContent = statusEl.textContent;
     pill.dataset.tone = statusEl.dataset.tone;
+    lab?.setRemoved(removed);
     lab?.sync(structuredClone(circuit), report, selectedPin, hvacLocked, wiringMode);
     if (!coachPanel.hidden) refreshCoachDrawer();
   }
@@ -559,10 +586,12 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       layout: lab?.getLayout() ?? {},
       dualBoard,
       helpers: structuredClone(helpers),
+      removed: [...removed],
     }),
     restoreBench: (bench) => {
       components = structuredClone(bench.components ?? {});
       helpers = structuredClone(bench.helpers ?? []);
+      removed = [...(bench.removed ?? [])];
       dualBoard = Boolean(bench.dualBoard);
       lab?.setDualBoard(dualBoard, components.esp32?.specs?.rowSpan ?? 9);
       lab?.applyComponents(components);
@@ -793,6 +822,10 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     if (!identified) return;
     const box = replacePanel.querySelector("[data-replace-result]") as HTMLElement;
     const slot = String(identified.slot ?? selectedSlot());
+    if (removed.includes(slot)) {
+      (replacePanel.querySelector("[data-replace-status]") as HTMLElement).textContent = "Restore that component before replacing it.";
+      return;
+    }
     const name = (box.querySelector("[data-edit-name]") as HTMLInputElement).value.trim() || String(identified.name ?? slot);
     const specs = {
       logicVoltage: (box.querySelector("[data-edit-voltage]") as HTMLInputElement).value.trim() || undefined,
@@ -848,6 +881,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       dualBoard,
       wires: circuit.wires.map((wire) => ({ from: wire.from, to: wire.to })),
       placed: circuit.placed,
+      removed,
       acMarkedLive: circuit.acMarkedLive,
     };
   }
@@ -904,6 +938,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       pins: item.pins,
     }));
     for (const part of ["esp32", "resistor", "led", "max485", ...helpers.map((item) => item.id)]) {
+      if (removed.includes(part)) continue;
       if (!circuit.placed.includes(part)) circuit.placed = [...circuit.placed, part];
     }
     lab?.applyComponents(components);
@@ -913,14 +948,86 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       if (savedLayout[slot]) restored[slot] = savedLayout[slot];
     }
     lab?.setLayout({ ...(lab?.getLayout() ?? {}), ...restored });
-    circuit.wires = fixPlan.wires.map((wire, index) => ({
-      id: `fix-${index}-${wire.from}-${wire.to}`,
-      from: wire.from,
-      to: wire.to,
-    }));
+    circuit.wires = fixPlan.wires
+      .filter((wire) => !removed.includes(pinPart(wire.from)) && !removed.includes(pinPart(wire.to)))
+      .map((wire, index) => ({
+        id: `fix-${index}-${wire.from}-${wire.to}`,
+        from: wire.from,
+        to: wire.to,
+      }));
     const status = fixPanel.querySelector("[data-fix-status]") as HTMLElement;
     status.textContent = `Applied. ${locked.length ? `Left ${locked.join(", ")} unchanged.` : "Unlocked parts and wiring are updated."}`;
     emit("make-circuit-work");
+  }
+
+  function setRemoveMode(next: boolean) {
+    removePanel.hidden = !next;
+    removeBtn.textContent = next ? "Done Removing" : "Remove Component";
+    if (next) renderRemoveDrawer();
+  }
+
+  function partLabel(id: string): string {
+    const defaults: Record<string, string> = { esp32: "ESP32", resistor: "220 Ω", led: "LED", max485: "MAX485" };
+    return components[id]?.name || helpers.find((helper) => helper.id === id)?.name || defaults[id] || id;
+  }
+
+  function renderRemoveDrawer() {
+    const onBench = [
+      ...["esp32", "resistor", "led", "max485"].filter((id) => circuit.placed.includes(id) && !removed.includes(id)),
+      ...helpers.filter((helper) => circuit.placed.includes(helper.id)).map((helper) => helper.id),
+    ];
+    const list = removePanel.querySelector("[data-remove-list]") as HTMLElement;
+    const gone = removePanel.querySelector("[data-removed-list]") as HTMLElement;
+    list.innerHTML = onBench.length
+      ? onBench
+          .map(
+            (id) =>
+              `<div class="sim-remove-row"><span>${partLabel(id)}</span><button type="button" class="guide-btn ghost" data-remove-id="${id}">Remove</button></div>`,
+          )
+          .join("")
+      : "<p>No components are on the breadboard.</p>";
+    const removedCore = removed.filter((id) => ["esp32", "resistor", "led", "max485"].includes(id));
+    gone.innerHTML = removedCore.length
+      ? removedCore
+          .map(
+            (id) =>
+              `<div class="sim-remove-row"><span>${partLabel(id)}</span><button type="button" class="guide-btn ghost" data-restore-id="${id}">Restore</button></div>`,
+          )
+          .join("")
+      : "<p>No core components are removed.</p>";
+    list.querySelectorAll("[data-remove-id]").forEach((button) => {
+      button.addEventListener("click", () => removePart((button as HTMLElement).dataset.removeId || ""));
+    });
+    gone.querySelectorAll("[data-restore-id]").forEach((button) => {
+      button.addEventListener("click", () => restorePart((button as HTMLElement).dataset.restoreId || ""));
+    });
+  }
+
+  function removePart(id: string) {
+    if (!id) return;
+    const helper = helpers.find((item) => item.id === id);
+    circuit.wires = circuit.wires.filter((wire) => pinPart(wire.from) !== id && pinPart(wire.to) !== id);
+    circuit.placed = circuit.placed.filter((part) => part !== id);
+    if (helper) {
+      helpers = helpers.filter((item) => item.id !== id);
+      lab?.setHelpers(helpers, lab.getLayout());
+    } else if (!removed.includes(id)) {
+      removed = [...removed, id];
+    }
+    renderRemoveDrawer();
+    emit("remove-component");
+  }
+
+  function restorePart(id: string) {
+    if (!["esp32", "resistor", "led", "max485"].includes(id)) return;
+    removed = removed.filter((part) => part !== id);
+    if (!circuit.placed.includes(id)) circuit.placed = [...circuit.placed, id];
+    renderRemoveDrawer();
+    emit("restore-component");
+  }
+
+  function restoreAll() {
+    for (const id of [...removed]) restorePart(id);
   }
 
   function clearHelpers(notify = true) {

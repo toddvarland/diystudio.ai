@@ -216,4 +216,18 @@ assert(espOnly.status === 200, "make-circuit-work failed for ESP32-only replacem
 assert(!espOnly.data.replaceComponents.some((item) => item.slot === "esp32"), "replaced ESP32 must not be modified");
 assert(espOnly.data.replaceComponents.some((item) => item.slot === "max485"), "untouched MAX485 may be replaced");
 
+const removedParts = await req("/api/guide/make-circuit-work", {
+  method: "POST",
+  body: JSON.stringify({
+    removed: ["led", "resistor"],
+    placed: ["esp32", "max485"],
+    components: {
+      esp32: { name: "Huzzah32 Feather", userReplaced: true, specs: { logicVoltage: "3.3V" } },
+      max485: { name: "MAX485", userReplaced: false, specs: { logicVoltage: "5V" } },
+    },
+  }),
+});
+assert(removedParts.status === 200, "make-circuit-work failed for removed parts");
+assert(!removedParts.data.wires.some((wire) => /^(led|res)\./.test(wire.from) || /^(led|res)\./.test(wire.to)), "removed LED and resistor must not appear in fix wires");
+
 console.log("smoke ok", { sessionId, coach: health.data.coach, credits: topup.data.state.credits });

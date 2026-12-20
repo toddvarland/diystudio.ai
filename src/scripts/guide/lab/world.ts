@@ -65,6 +65,7 @@ export interface LabHandle {
   resetLayout: () => void;
   applyComponents: (components: Record<string, BenchComponent>) => void;
   setHelpers: (helpers: HelperPart[], layout?: Layout) => void;
+  setRemoved: (ids: string[]) => void;
   setDualBoard: (on: boolean, rowSpan?: number) => void;
   getLayout: () => Layout;
   setLayout: (next: Layout) => void;
@@ -238,6 +239,7 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
   let hvacLocked = true;
   let wiringMode = false;
   let repositionMode = false;
+  let removedIds = new Set<string>();
   let selectedPart: string | null = null;
   let layout = cloneLayout(DEFAULT_LAYOUT);
   let dragging = false;
@@ -493,7 +495,8 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
       }
       const helperId = id.startsWith("helper:") ? id.slice("helper:".length) : id;
       const placed = id === "hvac" || id === "breadboard" || circuit.placed.includes(id) || circuit.placed.includes(helperId);
-      group.visible = true;
+      group.visible = id === "breadboard2" ? isDualBoard() : !removedIds.has(id) && !removedIds.has(helperId);
+      if (!group.visible) continue;
       group.traverse((child) => {
         if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshStandardMaterial && child.userData.ghostable) {
           child.material.transparent = !placed;
@@ -505,7 +508,7 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
     }
     for (const [id, mesh] of pinMeshes) {
       const meta = LAB_PINS.find((item) => item.id === id)!;
-      const visible = meta.part === "hvac" || circuit.placed.includes(meta.part);
+      const visible = (meta.part === "hvac" || circuit.placed.includes(meta.part)) && !removedIds.has(meta.part);
       mesh.visible = visible;
       const label = pinLabels.get(id);
       if (label) label.visible = visible;
@@ -654,6 +657,10 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
       clearHelpers();
       for (const helper of helpers) addHelper(helper, saved?.[helper.id]);
       applyLayout();
+    },
+    setRemoved(ids) {
+      removedIds = new Set(ids);
+      syncScene();
     },
     applyComponents(components) {
       const esp = components.esp32;

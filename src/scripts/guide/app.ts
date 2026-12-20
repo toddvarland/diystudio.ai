@@ -188,6 +188,7 @@ export async function bootGuide() {
         layout: state.layout,
         dualBoard: state.dualBoard,
         helpers: (state.helpers ?? []) as { id: string; name: string; kind: string; pins: { id: string; label: string; col: number; row: string }[] }[],
+        removed: state.removed ?? [],
       });
     } else {
       els.sim.innerHTML = "";

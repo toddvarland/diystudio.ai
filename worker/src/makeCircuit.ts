@@ -57,6 +57,7 @@ export interface MakeCircuitRequest {
   dualBoard?: boolean;
   wires?: FixWire[];
   placed?: string[];
+  removed?: string[];
   acMarkedLive?: boolean;
 }
 
@@ -146,8 +147,9 @@ export function localFixPlan(input: MakeCircuitRequest): FixPlan {
   const espIs33 = !needsFiveVolt(espVoltage) || isThreeVoltOnly(espVoltage);
   const maxNeedsShift = espIs33 && needsFiveVolt(maxVoltage) && maxLocked;
   const replaceComponents: Replacement[] = [];
+  const removed = new Set(input.removed ?? []);
 
-  if (!maxLocked && espIs33 && needsFiveVolt(maxVoltage)) {
+  if (!removed.has("max485") && !maxLocked && espIs33 && needsFiveVolt(maxVoltage)) {
     replaceComponents.push({
       slot: "max485",
       name: "MAX3485 3.3V",
@@ -157,7 +159,7 @@ export function localFixPlan(input: MakeCircuitRequest): FixPlan {
   }
 
   const ohms = resistor?.specs?.resistanceOhms;
-  if (!locked.includes("resistor") && typeof ohms === "number" && ohms !== 220) {
+  if (!removed.has("resistor") && !locked.includes("resistor") && typeof ohms === "number" && ohms !== 220) {
     replaceComponents.push({
       slot: "resistor",
       name: "220 Ω resistor",
@@ -167,10 +169,14 @@ export function localFixPlan(input: MakeCircuitRequest): FixPlan {
   }
 
   const addComponents: AddedComponent[] = [];
-  if (maxNeedsShift) addComponents.push(LEVEL_SHIFTER);
-  addComponents.push(DECOUPLING, TERMINATION);
+  if (!removed.has("max485") && !removed.has("esp32")) {
+    if (maxNeedsShift) addComponents.push(LEVEL_SHIFTER);
+    addComponents.push(DECOUPLING, TERMINATION);
+  }
 
-  const wires = workingWires(maxNeedsShift, Boolean(input.acMarkedLive));
+  const wires = workingWires(maxNeedsShift && !removed.has("max485") && !removed.has("esp32"), Boolean(input.acMarkedLive)).filter(
+    (wire) => !wireTouchesRemoved(wire, removed),
+  );
   const preserved = locked.length
     ? ` Kept ${locked.join(", ")} exactly as replaced.`
     : " No user-replaced parts were on the bench.";
@@ -194,6 +200,21 @@ export function localFixPlan(input: MakeCircuitRequest): FixPlan {
     },
     components,
   );
+}
+
+function pinOwner(pin: string): string {
+  if (pin.startsWith("esp32")) return "esp32";
+  if (pin.startsWith("res")) return "resistor";
+  if (pin.startsWith("led")) return "led";
+  if (pin.startsWith("max")) return "max485";
+  if (pin.startsWith("shift")) return "level-shifter";
+  if (pin.startsWith("term")) return "term-120";
+  if (pin.startsWith("cap")) return "cap-100n";
+  return pin;
+}
+
+function wireTouchesRemoved(wire: FixWire, removed: Set<string>): boolean {
+  return removed.has(pinOwner(wire.from)) || removed.has(pinOwner(wire.to));
 }
 
 function workingWires(shifted: boolean, acMarkedLive: boolean): FixWire[] {
@@ -242,10 +263,14 @@ export async function makeCircuitWork(env: Env, body: MakeCircuitRequest): Promi
   try {
     const guided = await openAiFixPlan(env, body, local);
     const helpers = guided.addComponents.filter((item) => item?.id && Array.isArray(item.pins) && item.pins.length > 0);
+    const removed = new Set(body.removed ?? []);
+    const keptHelpers = (helpers.length ? helpers : local.addComponents).filter((item) => !removed.has(item.id));
     return guardFixPlan(
       {
         ...guided,
-        addComponents: helpers.length ? helpers : local.addComponents,
+        addComponents: keptHelpers,
+        replaceComponents: guided.replaceComponents.filter((item) => !removed.has(item.slot)),
+        wires: guided.wires.filter((wire) => !wireTouchesRemoved(wire, removed)),
         source: "OpenAI AI Guide",
       },
       body.components,

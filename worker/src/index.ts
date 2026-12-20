@@ -350,6 +350,7 @@ async function applyEvent(db: D1Database, state: GameState, body: Record<string,
   }
   if (typeof bench?.dualBoard === "boolean") state.dualBoard = bench.dualBoard;
   if (Array.isArray(bench?.helpers)) state.helpers = bench.helpers;
+  if (Array.isArray(bench?.removed)) state.removed = bench.removed.filter((id) => typeof id === "string");
   const report = evaluateCircuit(state.circuit);
   state.mistakes = report.mistakes;
   state.ledLit = report.ledLit;

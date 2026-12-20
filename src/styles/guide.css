@@ -366,9 +366,16 @@
 
 .sim-shell.is-expanded .sim-menu .guide-btn {
   min-height: 1.85rem;
-  padding: 0.15rem 0.45rem;
-  font-size: 0.78rem;
+  padding: 0.12rem 0.34rem;
+  font-size: 0.72rem;
   white-space: nowrap;
+}
+
+.sim-remove-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.4rem;
+  align-items: center;
 }
 
 .sim-shell.is-expanded .sim-pill {
@@ -393,7 +400,9 @@
 .sim-shell.is-expanded .sim-wire-palette,
 .sim-shell.is-expanded .sim-replace,
 .sim-shell.is-expanded .sim-coach-drawer,
-.sim-shell.is-expanded .sim-fix {
+.sim-shell.is-expanded .sim-fix,
+.sim-shell.is-expanded .sim-remove {
+
   position: absolute;
   top: 0.5rem;
   left: 0.5rem;

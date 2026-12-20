@@ -24,16 +24,25 @@ function connected(wires: Wire[], a: string, b: string): boolean {
   return find(norm(a)) === find(norm(b));
 }
 
+export function isAutoDirectionRs485(part?: { name?: string; specs?: { autoDirection?: boolean; logicVoltage?: string } }): boolean {
+  if (!part) return false;
+  if (part.specs?.autoDirection) return true;
+  return /auto[- ]?direction|hw-?519/i.test(`${part.name ?? ""} ${part.specs?.logicVoltage ?? ""}`);
+}
+
 export function evaluateCircuit(circuit: CircuitState): CircuitReport {
   const wires = circuit.wires;
   const mistakes: string[] = [];
   const faults: string[] = [];
   const placed = new Set(circuit.placed);
+  const autoDirection = Boolean(circuit.autoDirection);
 
   const shortPower =
     connected(wires, "esp32.3v3", "esp32.gnd") ||
     connected(wires, "max.vcc", "max.gnd") ||
-    connected(wires, "esp32.vin", "esp32.gnd");
+    connected(wires, "esp32.vin", "esp32.gnd") ||
+    connected(wires, "rail.pos", "rail.neg") ||
+    connected(wires, "hvac.5v", "hvac.e");
   if (shortPower) {
     mistakes.push("power-short");
     faults.push("3.3 V or VIN is shorted to GND.");
@@ -59,16 +68,32 @@ export function evaluateCircuit(circuit: CircuitState): CircuitReport {
   }
 
   const maxReversed =
-    connected(wires, "esp32.3v3", "max.gnd") || connected(wires, "esp32.gnd", "max.vcc");
+    connected(wires, "esp32.3v3", "max.gnd") ||
+    connected(wires, "esp32.gnd", "max.vcc") ||
+    connected(wires, "rail.pos", "max.gnd") ||
+    connected(wires, "rail.neg", "max.vcc");
   if (maxReversed) {
     mistakes.push("reversed-polarity");
     faults.push("MAX485 VCC and GND are reversed.");
   }
 
-  const maxOn5v = connected(wires, "esp32.vin", "max.vcc") && connected(wires, "max.ro", "esp32.gpio16");
+  const fiveVoltSupply =
+    connected(wires, "esp32.vin", "max.vcc") ||
+    connected(wires, "hvac.5v", "max.vcc") ||
+    (connected(wires, "hvac.5v", "rail.pos") && connected(wires, "rail.pos", "max.vcc"));
+  const maxOn5v = fiveVoltSupply && connected(wires, "max.ro", "esp32.gpio16") && !autoDirection;
   if (maxOn5v) {
     mistakes.push("five-volt-ro");
-    faults.push("MAX485 is on 5 V VIN and RO can drive about 5 V into ESP32 GPIO16.");
+    faults.push("MAX485 is on 5 V and RO can drive about 5 V into ESP32 GPIO16.");
+  }
+
+  const usbBackfeed =
+    circuit.usbPowered &&
+    (connected(wires, "esp32.vin", "hvac.5v") ||
+      (connected(wires, "hvac.5v", "rail.pos") && connected(wires, "rail.pos", "esp32.vin")));
+  if (usbBackfeed) {
+    mistakes.push("usb-backfeed");
+    faults.push("USB is plugged in while CN403 5 V is feeding the ESP32, which can back-feed 5 V into the HVAC head.");
   }
 
   const uartSwapped =
@@ -87,10 +112,15 @@ export function evaluateCircuit(circuit: CircuitState): CircuitReport {
   }
 
   const deTied =
+    autoDirection ||
     connected(wires, "max.de", "max.re") ||
     (connected(wires, "esp32.gpio4", "max.de") && connected(wires, "esp32.gpio4", "max.re"));
   const maxPowered =
-    connected(wires, "esp32.3v3", "max.vcc") && connected(wires, "esp32.gnd", "max.gnd");
+    (connected(wires, "esp32.3v3", "max.vcc") ||
+      connected(wires, "rail.pos", "max.vcc") ||
+      connected(wires, "hvac.5v", "max.vcc") ||
+      connected(wires, "esp32.vin", "max.vcc")) &&
+    (connected(wires, "esp32.gnd", "max.gnd") || connected(wires, "rail.neg", "max.gnd") || connected(wires, "hvac.e", "max.gnd"));
   const uartOk =
     connected(wires, "esp32.gpio16", "max.ro") && connected(wires, "esp32.gpio17", "max.di");
 

@@ -22,6 +22,7 @@ export interface CircuitState {
   wires: Wire[];
   usbPowered: boolean;
   acMarkedLive: boolean;
+  autoDirection?: boolean;
 }
 
 export interface GameState {

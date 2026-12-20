@@ -357,6 +357,7 @@ async function applyEvent(db: D1Database, state: GameState, body: Record<string,
     wires: Array.isArray(circuit.wires) ? circuit.wires : [],
     usbPowered: Boolean(circuit.usbPowered),
     acMarkedLive: Boolean(circuit.acMarkedLive),
+    autoDirection: Boolean(circuit.autoDirection),
   };
   if (body.components && typeof body.components === "object") {
     state.components = body.components as Record<string, unknown>;

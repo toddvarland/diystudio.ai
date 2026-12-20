@@ -23,6 +23,9 @@ const ALIASES: Record<string, string> = {
   "hvac.x": "hvac.x",
   "hvac.y": "hvac.y",
   "hvac.e": "hvac.e",
+  "hvac.5v": "hvac.5v",
+  "rail.pos": "rail.pos",
+  "rail.neg": "rail.neg",
 };
 
 function norm(pin: string): string {
@@ -68,10 +71,13 @@ export function evaluateCircuit(circuit: CircuitState): CircuitReport {
   const faults: string[] = [];
   const placed = new Set(circuit.placed);
 
+  const autoDirection = Boolean(circuit.autoDirection);
   const shortPower =
     connected(wires, "esp32.3v3", "esp32.gnd") ||
     connected(wires, "max.vcc", "max.gnd") ||
-    connected(wires, "esp32.vin", "esp32.gnd");
+    connected(wires, "esp32.vin", "esp32.gnd") ||
+    connected(wires, "rail.pos", "rail.neg") ||
+    connected(wires, "hvac.5v", "hvac.e");
   if (shortPower) {
     mistakes.push("power-short");
     faults.push("3.3 V or VIN is shorted to GND.");
@@ -97,16 +103,32 @@ export function evaluateCircuit(circuit: CircuitState): CircuitReport {
   }
 
   const maxReversed =
-    connected(wires, "esp32.3v3", "max.gnd") || connected(wires, "esp32.gnd", "max.vcc");
+    connected(wires, "esp32.3v3", "max.gnd") ||
+    connected(wires, "esp32.gnd", "max.vcc") ||
+    connected(wires, "rail.pos", "max.gnd") ||
+    connected(wires, "rail.neg", "max.vcc");
   if (maxReversed) {
     mistakes.push("reversed-polarity");
     faults.push("MAX485 VCC and GND are reversed.");
   }
 
-  const maxOn5v = connected(wires, "esp32.vin", "max.vcc") && connected(wires, "max.ro", "esp32.gpio16");
+  const fiveVoltSupply =
+    connected(wires, "esp32.vin", "max.vcc") ||
+    connected(wires, "hvac.5v", "max.vcc") ||
+    (connected(wires, "hvac.5v", "rail.pos") && connected(wires, "rail.pos", "max.vcc"));
+  const maxOn5v = fiveVoltSupply && connected(wires, "max.ro", "esp32.gpio16") && !autoDirection;
   if (maxOn5v) {
     mistakes.push("five-volt-ro");
-    faults.push("MAX485 is on 5 V VIN and RO can drive about 5 V into ESP32 GPIO16.");
+    faults.push("MAX485 is on 5 V and RO can drive about 5 V into ESP32 GPIO16.");
+  }
+
+  const usbBackfeed =
+    circuit.usbPowered &&
+    (connected(wires, "esp32.vin", "hvac.5v") ||
+      (connected(wires, "hvac.5v", "rail.pos") && connected(wires, "rail.pos", "esp32.vin")));
+  if (usbBackfeed) {
+    mistakes.push("usb-backfeed");
+    faults.push("USB is plugged in while CN403 5 V is feeding the ESP32, which can back-feed 5 V into the HVAC head.");
   }
 
   const uartSwapped =
@@ -124,9 +146,16 @@ export function evaluateCircuit(circuit: CircuitState): CircuitReport {
     faults.push("A MAX485 UART pin landed on GPIO2, which this dry-run uses for the LED.");
   }
 
-  const deTied = connected(wires, "max.de", "max.re") || (connected(wires, "esp32.gpio4", "max.de") && connected(wires, "esp32.gpio4", "max.re"));
+  const deTied =
+    autoDirection ||
+    connected(wires, "max.de", "max.re") ||
+    (connected(wires, "esp32.gpio4", "max.de") && connected(wires, "esp32.gpio4", "max.re"));
   const maxPowered =
-    connected(wires, "esp32.3v3", "max.vcc") && connected(wires, "esp32.gnd", "max.gnd");
+    (connected(wires, "esp32.3v3", "max.vcc") ||
+      connected(wires, "rail.pos", "max.vcc") ||
+      connected(wires, "hvac.5v", "max.vcc") ||
+      connected(wires, "esp32.vin", "max.vcc")) &&
+    (connected(wires, "esp32.gnd", "max.gnd") || connected(wires, "rail.neg", "max.gnd") || connected(wires, "hvac.e", "max.gnd"));
   const uartOk =
     connected(wires, "esp32.gpio16", "max.ro") && connected(wires, "esp32.gpio17", "max.di");
 

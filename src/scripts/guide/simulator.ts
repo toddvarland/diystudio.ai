@@ -1,6 +1,6 @@
 import { identifyComponent, makeCircuitWork } from "./api";
 import { modelFor } from "./models";
-import { evaluateCircuit } from "./circuit";
+import { evaluateCircuit, isAutoDirectionRs485 } from "./circuit";
 import { LabAudio } from "./lab/audio";
 import type { Layout } from "./lab/layout";
 import { createLab, hasWebGL, type BenchComponent, type HelperPart, type LabHandle } from "./lab/world";
@@ -36,6 +36,9 @@ const FALLBACK_PINS = [
   "hvac.x",
   "hvac.y",
   "hvac.e",
+  "hvac.5v",
+  "rail.pos",
+  "rail.neg",
 ];
 
 const WIRE_PRESETS: { id: string; label: string; parts: string[]; wires: [string, string][] }[] = [
@@ -241,7 +244,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
         <p data-fix-status>Ask the AI Guide to make this bench work without changing parts you replaced.</p>
         <div data-fix-plan hidden></div>
         <div class="sim-replace-tabs">
-          <button type="button" class="guide-btn" data-apply-fix hidden>Apply Fix</button>
+          <button type="button" class="guide-btn" data-apply-fix hidden>Apply to Bench</button>
           <button type="button" class="guide-btn ghost" data-cancel-fix>Cancel</button>
           <button type="button" class="guide-btn ghost" data-clear-helpers>Clear Added Parts</button>
         </div>
@@ -407,6 +410,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
           placePart(partId);
         },
         onLayout: (layout) => {
+          circuit.autoDirection = isAutoDirectionRs485(components.max485);
           changeHandler?.(structuredClone(circuit), evaluateCircuit(circuit), "reposition-part");
           const payload = { type: "reposition-part", at: new Date().toISOString(), layout, circuit };
           window.dispatchEvent(new CustomEvent("diystudio:gamestate", { detail: payload }));
@@ -513,6 +517,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
     if (pin.startsWith("led")) return "led";
     if (pin.startsWith("max")) return "max485";
     if (pin.startsWith("hvac")) return "hvac";
+    if (pin.startsWith("rail")) return "rail";
     return helpers.find((helper) => helper.pins.some((item) => item.id === pin))?.id ?? pin;
   }
 
@@ -531,7 +536,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   function handlePin(pin: string) {
     const part = pinPart(pin);
     if (removed.includes(part)) return;
-    if (part !== "hvac" && !circuit.placed.includes(part)) return;
+    if (part !== "hvac" && part !== "rail" && !circuit.placed.includes(part)) return;
     if (part === "hvac" && hvacLocked) {
       statusEl.textContent = "XYE terminals stay locked until the isolation gate is confirmed.";
       return;
@@ -583,6 +588,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   }
 
   function emit(eventType: string) {
+    circuit.autoDirection = isAutoDirectionRs485(components.max485);
     const report = evaluateCircuit(circuit);
     if (report.faults.length && circuit.usbPowered) audio.buzz();
     sync();
@@ -597,6 +603,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   }
 
   function sync() {
+    circuit.autoDirection = isAutoDirectionRs485(components.max485);
     const report = evaluateCircuit(circuit);
     usbBtn.textContent = circuit.usbPowered ? "Unplug USB" : "Plug in USB";
     liveBtn.textContent = circuit.acMarkedLive ? "Mark AC isolated" : "Mark AC live";
@@ -895,6 +902,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       resistanceOhms: Number((box.querySelector("[data-edit-ohms]") as HTMLInputElement).value) || undefined,
       ledColor: (box.querySelector("[data-edit-color]") as HTMLInputElement).value.trim() || undefined,
       pcbColor: ((identified.specs ?? {}) as { pcbColor?: string }).pcbColor,
+      autoDirection: slot === "max485" ? isAutoDirectionRs485({ name, specs: { logicVoltage: (box.querySelector("[data-edit-voltage]") as HTMLInputElement).value.trim() || undefined } }) : undefined,
     };
     components[slot] = { name, specs, source: identified.source, confidence: identified.confidence, userReplaced: true };
     if (!circuit.placed.includes(slot)) circuit.placed = [...circuit.placed, slot];
@@ -943,6 +951,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       wires: circuit.wires.map((wire) => ({ from: wire.from, to: wire.to })),
       placed: circuit.placed,
       removed,
+      helpers: helpers.map((helper) => ({ id: helper.id, name: helper.name, kind: helper.kind, pins: helper.pins })),
       acMarkedLive: circuit.acMarkedLive,
     };
   }
@@ -963,12 +972,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       fixPlan.replaceComponents = fixPlan.replaceComponents.filter((item) => !locked.has(item.slot));
       status.textContent = `${fixPlan.source}${fixPlan.modelUsed ? ` · ${fixPlan.modelUsed}` : ""}. ${fixPlan.summary}`;
       planBox.hidden = false;
-      planBox.innerHTML = `
-        <p><strong>Kept as replaced:</strong> ${fixPlan.preservedSlots.join(", ") || "none"}</p>
-        <p><strong>Add:</strong> ${fixPlan.addComponents.map((item) => item.name).join(", ") || "none"}</p>
-        <p><strong>Replace unlocked slots:</strong> ${fixPlan.replaceComponents.map((item) => `${item.slot} → ${item.name}`).join(", ") || "none"}</p>
-        <p><strong>Wires:</strong> ${fixPlan.wires.length} jumpers for the working circuit.</p>
-      `;
+      planBox.innerHTML = renderFixPlan(fixPlan);
       applyBtn.hidden = false;
     } catch (error) {
       status.textContent = error instanceof Error ? error.message : "The AI Guide could not plan a fix.";
@@ -988,7 +992,10 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       if (locked.includes(replacement.slot) || slotLocked(replacement.slot)) continue;
       components[replacement.slot] = {
         name: replacement.name,
-        specs: replacement.specs as BenchComponent["specs"],
+        specs: {
+          ...(replacement.specs as BenchComponent["specs"]),
+          autoDirection: replacement.slot === "max485" ? isAutoDirectionRs485({ name: replacement.name, specs: replacement.specs as BenchComponent["specs"] }) : undefined,
+        },
         source: fixPlan.source,
         userReplaced: false,
       };
@@ -999,8 +1006,9 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
       kind: item.kind,
       pins: item.pins,
     }));
-    for (const part of ["esp32", "resistor", "led", "max485", ...helpers.map((item) => item.id)]) {
-      if (removed.includes(part)) continue;
+    const needed = new Set(fixPlan.wires.flatMap((wire) => [pinPart(wire.from), pinPart(wire.to)]));
+    for (const part of [...needed, ...helpers.map((item) => item.id)]) {
+      if (part === "hvac" || part === "rail" || removed.includes(part)) continue;
       if (!circuit.placed.includes(part)) circuit.placed = [...circuit.placed, part];
     }
     lab?.applyComponents(components);
@@ -1105,6 +1113,7 @@ export function mountSimulator(root: HTMLElement): SimulatorHandle {
   }
 
   function emitReplace(slot: string, component: BenchComponent | null) {
+    circuit.autoDirection = isAutoDirectionRs485(components.max485);
     const report = evaluateCircuit(circuit);
     sync();
     changeHandler?.(structuredClone(circuit), report, "replace-component");
@@ -1222,6 +1231,37 @@ function readFileDataUrl(file: File): Promise<string> {
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char);
+}
+
+function renderFixPlan(plan: Awaited<ReturnType<typeof makeCircuitWork>>): string {
+  const list = (items: string[] | undefined, empty: string) =>
+    items?.length ? `<ul>${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : `<p>${empty}</p>`;
+  const swaps = plan.replaceComponents.length
+    ? `<ul>${plan.replaceComponents.map((item) => `<li><strong>${escapeHtml(item.slot)} → ${escapeHtml(item.name)}</strong> — ${escapeHtml(item.reason)}</li>`).join("")}</ul>`
+    : "<p>None. Unlocked slots can stay as they are.</p>";
+  const adds = plan.addComponents.length
+    ? `<ul>${plan.addComponents.map((item) => `<li><strong>${escapeHtml(item.name)}</strong> — ${escapeHtml(item.reason)}</li>`).join("")}</ul>`
+    : "<p>None. The placed parts are enough for this circuit.</p>";
+  const optional = plan.optionalSwaps?.length
+    ? `<ul>${plan.optionalSwaps.map((item) => `<li><strong>${escapeHtml(item.slot)} → ${escapeHtml(item.name)}</strong> — ${escapeHtml(item.reason)} <em>Suggestion only. This locked part stays unchanged.</em></li>`).join("")}</ul>`
+    : "";
+  const wires = plan.wires.length
+    ? `<ul>${plan.wires.map((wire) => `<li>${escapeHtml(wire.from)} → ${escapeHtml(wire.to)}${wire.note ? ` — ${escapeHtml(wire.note)}` : ""}</li>`).join("")}</ul>`
+    : "<p>No jumpers.</p>";
+  return `
+    <p><strong>Why this circuit</strong></p>
+    ${list(plan.designRationale, "The guide did not add extra rationale.")}
+    <p><strong>Suggested Swaps</strong></p>
+    ${swaps}
+    <p><strong>Suggested Adds</strong></p>
+    ${adds}
+    ${optional ? `<p><strong>Optional Swaps for Locked Parts</strong></p>${optional}` : ""}
+    <p><strong>Safety Callouts</strong></p>
+    ${list(plan.safetyNotes, "No extra safety callouts.")}
+    <p><strong>Connections:</strong> ${plan.wires.length} jumpers</p>
+    ${wires}
+    <p><strong>Kept as replaced:</strong> ${escapeHtml(plan.preservedSlots.join(", ") || "none")}</p>
+  `;
 }
 
 function escapeAttr(value: string): string {

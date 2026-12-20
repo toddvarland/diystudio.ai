@@ -78,10 +78,13 @@ export async function sendEvent(
 export async function makeCircuitWork(payload: Record<string, unknown>) {
   return request<{
     summary: string;
+    designRationale?: string[];
+    safetyNotes?: string[];
     preservedSlots: string[];
     addComponents: Array<{ id: string; name: string; kind: string; reason: string; pins: Array<{ id: string; label: string; col: number; row: string }> }>;
-    replaceComponents: Array<{ slot: string; name: string; reason: string; specs: Record<string, string | number> }>;
-    wires: Array<{ from: string; to: string }>;
+    replaceComponents: Array<{ slot: string; name: string; reason: string; specs: Record<string, string | number | boolean> }>;
+    optionalSwaps?: Array<{ slot: string; name: string; reason: string; specs?: Record<string, string | number | boolean> }>;
+    wires: Array<{ from: string; to: string; note?: string }>;
     source: string;
     modelUsed?: string;
   }>("/api/guide/make-circuit-work", {

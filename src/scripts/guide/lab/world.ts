@@ -92,6 +92,7 @@ export interface BenchComponent {
     resistanceOhms?: number;
     ledColor?: string;
     pcbColor?: string;
+    autoDirection?: boolean;
   };
 }
 
@@ -125,10 +126,39 @@ export const LAB_PINS: PinMeta[] = [
   pin("max.re", "RE", "max485", 0, 0.858, 0),
   pin("max.a", "A", "max485", 0, 0.858, 0),
   pin("max.b", "B", "max485", 0, 0.858, 0),
-  pin("hvac.x", "X", "hvac", 0.92, 0.92, 0.08),
-  pin("hvac.y", "Y", "hvac", 0.92, 0.92, 0.18),
-  pin("hvac.e", "E", "hvac", 0.92, 0.92, 0.28),
+  pin("hvac.x", "X", "hvac", 0.92, 0.92, 0.04),
+  pin("hvac.y", "Y", "hvac", 0.92, 0.92, 0.14),
+  pin("hvac.e", "E / GND", "hvac", 0.92, 0.92, 0.24),
+  pin("hvac.5v", "5V", "hvac", 0.92, 0.92, 0.34),
+  pin("rail.pos", "+ rail", "rail", holePosition(8, "top+").x, 0.858, holePosition(8, "top+").z),
+  pin("rail.neg", "- rail", "rail", holePosition(8, "top-").x, 0.858, holePosition(8, "top-").z),
 ];
+
+const CLASSIC_MAX_LABELS: Record<string, string> = {
+  "max.vcc": "VCC",
+  "max.gnd": "GND",
+  "max.ro": "RO",
+  "max.di": "DI",
+  "max.de": "DE",
+  "max.re": "RE",
+  "max.a": "A",
+  "max.b": "B",
+};
+
+const AUTO_MAX_LABELS: Record<string, string> = {
+  "max.vcc": "VCC",
+  "max.gnd": "GND",
+  "max.ro": "RXD",
+  "max.di": "TXD",
+  "max.a": "A+",
+  "max.b": "B-",
+};
+
+export function isAutoDirectionRs485(part?: BenchComponent): boolean {
+  if (!part) return false;
+  if (part.specs?.autoDirection) return true;
+  return /auto[- ]?direction|hw-?519/i.test(`${part.name ?? ""} ${part.specs?.logicVoltage ?? ""}`);
+}
 
 function pin(id: string, label: string, part: string, x: number, y: number, z: number): PinMeta {
   return pinMeta(id, label, part, x, y, z);
@@ -197,6 +227,8 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
   for (const child of scene.children) {
     if (child instanceof THREE.Sprite && child.userData.pinId) pinLabels.set(String(child.userData.pinId), child);
   }
+  let autoDirectionRs485 = false;
+  applyMaxPinLabels();
   const wireGroup = new THREE.Group();
   scene.add(wireGroup);
   const previewWire = new THREE.Mesh(
@@ -317,7 +349,7 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
     if (repositionMode) {
       if (data.kind === "pin") {
         const pinPart = LAB_PINS.find((item) => item.id === data.id)?.part;
-        if (pinPart && pinPart !== "hvac") {
+        if (pinPart && pinPart !== "hvac" && pinPart !== "rail") {
           selectedPart = pinPart;
           callbacks.onPart(selectedPart);
           applyLayout();
@@ -510,7 +542,9 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
     }
     for (const [id, mesh] of pinMeshes) {
       const meta = LAB_PINS.find((item) => item.id === id)!;
-      const visible = (meta.part === "hvac" || circuit.placed.includes(meta.part)) && !removedIds.has(meta.part);
+      const hiddenDirection = autoDirectionRs485 && (id === "max.de" || id === "max.re");
+      const alwaysOn = meta.part === "hvac" || meta.part === "rail";
+      const visible = !hiddenDirection && (alwaysOn || circuit.placed.includes(meta.part)) && !removedIds.has(meta.part);
       mesh.visible = visible;
       const label = pinLabels.get(id);
       if (label) label.visible = visible;
@@ -577,11 +611,27 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
     const group = new THREE.Group();
     const width = Math.max(...holes.map((hole) => hole.x)) - Math.min(...holes.map((hole) => hole.x)) + HOLE_PITCH * 1.6;
     const depth = Math.max(...holes.map((hole) => hole.z)) - Math.min(...holes.map((hole) => hole.z)) + HOLE_PITCH * 1.6;
-    const color = helper.kind === "level-shifter" ? "#2f5f8a" : helper.kind === "termination" ? "#8a5a32" : "#3d6b4f";
-    const body = new THREE.Mesh(new THREE.BoxGeometry(Math.max(width, HOLE_PITCH * 2), 0.014, Math.max(depth, HOLE_PITCH * 1.4)), ghostMat(color));
-    body.userData.ghostable = true;
-    body.castShadow = true;
-    group.add(body);
+    if (helper.kind === "bulk-cap") {
+      const can = new THREE.Mesh(new THREE.CylinderGeometry(HOLE_PITCH * 0.72, HOLE_PITCH * 0.72, 0.055, 20), ghostMat("#2b2f36"));
+      can.position.y = 0.02;
+      can.userData.ghostable = true;
+      can.castShadow = true;
+      group.add(can);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(HOLE_PITCH * 0.28, 0.056, HOLE_PITCH * 1.15), ghostMat("#d8dde3"));
+      const neg = helper.pins.find((item) => /neg|−|-|gnd/i.test(`${item.id} ${item.label}`)) ?? helper.pins[1];
+      if (neg) {
+        const hole = holePosition(neg.col, neg.row as HoleRow);
+        stripe.position.set(hole.x - origin.x, 0.02, hole.z - origin.z);
+      }
+      stripe.userData.ghostable = true;
+      group.add(stripe);
+    } else {
+      const color = helper.kind === "level-shifter" ? "#2f5f8a" : helper.kind === "termination" ? "#8a5a32" : helper.kind === "bulk-cap" ? "#2b2f36" : "#3d6b4f";
+      const body = new THREE.Mesh(new THREE.BoxGeometry(Math.max(width, HOLE_PITCH * 2), 0.014, Math.max(depth, HOLE_PITCH * 1.4)), ghostMat(color));
+      body.userData.ghostable = true;
+      body.castShadow = true;
+      group.add(body);
+    }
     for (const pin of helper.pins) {
       const hole = holePosition(pin.col, pin.row as HoleRow);
       const header = new THREE.Mesh(new THREE.BoxGeometry(HOLE_PITCH * 0.28, 0.03, HOLE_PITCH * 0.28), ghostMat("#c9b56a", 0.75));
@@ -612,6 +662,24 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
     scene.add(group);
     parts.set(`helper:${helper.id}`, group);
     layout[helper.id] = snapPoseToHoles(helper.id, saved ?? { x: origin.x, z: origin.z, rot: 0 });
+  }
+
+  function applyMaxPinLabels(part?: BenchComponent) {
+    autoDirectionRs485 = isAutoDirectionRs485(part);
+    const labels = autoDirectionRs485 ? AUTO_MAX_LABELS : CLASSIC_MAX_LABELS;
+    for (const meta of LAB_PINS) {
+      if (meta.part !== "max485") continue;
+      const next = labels[meta.id] ?? meta.label;
+      meta.label = next;
+      const mesh = pinMeshes.get(meta.id);
+      if (mesh) mesh.userData.label = `${next} · max485`;
+      const sprite = pinLabels.get(meta.id);
+      if (!sprite) continue;
+      const material = sprite.material as THREE.SpriteMaterial;
+      material.map?.dispose();
+      material.map = labelTexture(next);
+      fitLabelSprite(sprite, next, 0.02);
+    }
   }
 
   return {
@@ -676,6 +744,7 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
       setPartLabel(parts.get("max485"), components.max485?.name || "MAX485");
       setPartLabel(parts.get("resistor"), components.resistor?.name || "220Ω");
       setPartLabel(parts.get("led"), components.led?.name || "LED");
+      applyMaxPinLabels(components.max485);
       tintPart(parts.get("esp32"), esp?.specs?.pcbColor);
       tintPart(parts.get("max485"), components.max485?.specs?.pcbColor);
       paintResistor(parts.get("resistor"), components.resistor?.specs?.resistanceOhms ?? 220);
@@ -737,8 +806,8 @@ export function createLab(canvas: HTMLCanvasElement, callbacks: LabCallbacks, _a
 
 function wireColor(from: string, to: string): string {
   const key = `${from}|${to}`;
-  if (key.includes("3v3") || key.includes("vcc") || key.includes("vin")) return "#c0392b";
-  if (key.includes("gnd")) return "#1c1916";
+  if (key.includes("3v3") || key.includes("vcc") || key.includes("vin") || key.includes("rail.pos") || key.includes("hvac.5v") || key.includes("cap1000.pos")) return "#c0392b";
+  if (key.includes("gnd") || key.includes("rail.neg") || key.includes("hvac.e") || key.includes("cap1000.neg")) return "#1c1916";
   if (key.includes("gpio2") || key.includes("led") || key.includes("res")) return "#d97706";
   if (key.includes("gpio16") || key.includes("gpio17") || key.includes("max.r") || key.includes("max.d")) return "#2563eb";
   return "#9a3d22";
@@ -939,12 +1008,12 @@ function buildParts(scene: THREE.Scene): Map<string, THREE.Group> {
   parts.set("max485", max);
 
   const hvac = new THREE.Group();
-  const box = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.34), ghostMat("#cfc6b8"));
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.44), ghostMat("#cfc6b8"));
   box.userData.ghostable = true;
   hvac.add(box);
-  addLabel(hvac, "XYE", 0, 0.16, 0);
-  hvac.position.set(0.92, 0.93, 0.18);
-  hvac.userData = { kind: "part", id: "hvac", label: "Indoor XYE terminals" };
+  addLabel(hvac, "CN403", 0, 0.16, 0);
+  hvac.position.set(0.92, 0.93, 0.19);
+  hvac.userData = { kind: "part", id: "hvac", label: "Indoor CN403 terminals" };
   scene.add(hvac);
   parts.set("hvac", hvac);
 

@@ -429,6 +429,15 @@
   display: none;
 }
 
+.sim-fix ul {
+  margin: 0.15rem 0 0.4rem 1.1rem;
+  padding: 0;
+}
+
+.sim-fix li {
+  margin: 0.15rem 0;
+}
+
 .sim-shell.is-expanded .sim-wire-palette,
 .sim-shell.is-expanded .sim-replace,
 .sim-shell.is-expanded .sim-coach-drawer,
